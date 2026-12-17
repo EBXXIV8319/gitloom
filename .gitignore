@@ -1,0 +1,7 @@
+runtime/
+.build/
+dist/
+Data/
+node_modules/
+*.log
+.DS_Store
