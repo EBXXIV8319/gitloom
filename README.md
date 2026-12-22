@@ -8,7 +8,7 @@
 
 ## 开始使用
 
-GitLoom 0.5.4 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows ConPTY，请使用 Windows 10 1809 或更新版本的 x64 系统。将 `GitLoom.exe` 放到可写文件夹后双击即可运行。无需 Node.js、浏览器窗口或本地服务器。首次运行会在 EXE 旁创建 `Data`，其中包含 WebView2 配置、日志和练习仓库。缺少 WebView2 时按提示安装 [Microsoft Edge WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
+GitLoom 0.6.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows ConPTY，请使用 Windows 10 1809 或更新版本的 x64 系统。将 `GitLoom.exe` 放到可写文件夹后双击即可运行。无需 Node.js、浏览器窗口或本地服务器。首次运行会在 EXE 旁创建 `Data`，其中包含 WebView2 配置、日志和练习仓库。缺少 WebView2 时按提示安装 [Microsoft Edge WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 从 0.3.3 升级时，退出旧版，保留旧目录备份。将旧版 Data 中的 `git-path.txt`、`practice.json`、对应的 `practice-*` 目录和 `Logs` 一起迁移到新版 Data。旧版浏览器缓存无需迁移，主题和最近打开的路径需要重新设置。
 
@@ -20,6 +20,15 @@ GitLoom 0.5.4 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows Co
 4. 从「提交历史」选择记录，可查看文件差异、切换并排视图或复制哈希。搜索只匹配已加载的提交，初始 150 条，可逐步加载至 3000 条。
 5. 本地分支旁的加号用于新建分支。切换分支前需提交或贮藏未完成的改动。在贮藏区选中记录或右键打开操作菜单。编辑器修改文件后点击右上角刷新。
 6. 在「本地分支」点击非当前分支，选择「删除本地分支」。默认使用普通删除。确需跳过合并检查时，选择「强制删除」，核对未合入的提交数并输入 7 位哈希。删除不会影响远程分支，但没有其他引用的提交可能丢失。
+
+### 右键菜单与提交恢复
+
+- 在提交记录、分支、标签、文件、目录、贮藏或代码差异上右键，也可以聚焦后按 Shift+F10。可复制、比较、查历史、导出补丁和源码，或从指定提交建立分支和标签。PR 与 Release 入口打开对应的 GitHub 页面，不直接提交或发布。
+- 在工作区的文本差异中点击增删行，Shift 连选，点击顶部的暂存或取消暂存按钮。右键可按行或整块操作、复制增删内容及丢弃未暂存代码块。终端会显示实际补丁。二进制、截断或已变化的差异不支持按行应用。
+- 在文件菜单中可用记事本、VS Code 或资源管理器打开路径，查看 Blame、贮藏、忽略或停止跟踪。丢弃未暂存修改会恢复到暂存区版本，同时清理指定路径下的未跟踪文件，不可直接撤销。
+- 「提交历史」工具栏支持 Amend 和撤销最近提交。Soft Reset 保留暂存区和工作区；Mixed Reset 重置暂存区，保留工作区；Hard Reset 同时重置二者，需输入目标短哈希。共享历史建议使用 Revert。
+- 「Reflog」显示最近 300 条 HEAD 引用变动。选择旧提交后可建立恢复分支，不切换当前分支。Reflog 不能找回未提交的工作区文件，过期或已清理的提交也可能无法恢复。
+- 初始化新项目时可选择 README、MIT 许可证和 Node.js、Python 或 Rust 忽略模板。不会覆盖已有文件，也不会自动提交。
 
 ### 管理贮藏
 
@@ -70,7 +79,7 @@ GitLoom 0.5.4 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows Co
 
 - 仅打开可信仓库，Git 配置、过滤器和钩子可能执行本地程序。系统 Git 会读取当前用户的全局 Git 配置。远程凭据、SSH 密钥和自定义工具不随程序迁移。
 - 拉取优先使用当前上游，推送优先使用配置的推送远程。操作前请核对终端中的源和目标。
-- 图形按钮只支持快进拉取与合并，不提供强制推送按钮。分支分叉或发生冲突时可在终端使用 Git 命令处理。合并提交的变更以第一父提交为基准。
+- 拉取和原有的快进合并按钮只允许快进。分支右键菜单另有普通合并、压缩合并及变基。合并提交默认以第一父提交为基准。
 - 二进制内容不预览；新文件预览上限 512000 字节，差异最多显示前 512000 个字符。
 
 ## 从源码构建
@@ -85,8 +94,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --release --locked
 ```
 
 - 脚本使用 Cargo 直接编译，并用系统的 `tar.exe` 打包。无需 npm、Tauri CLI 或额外的前端构建步骤。
-- `-SideBySide` 保留旧版，输出到 `dist\0.5.4\GitLoom\GitLoom.exe`；不带参数时输出到 `dist\GitLoom\GitLoom.exe`。构建前请退出目标目录中的程序。
-- 发布包为 `dist\GitLoom-0.5.4-win-x64-portable.zip`，仅含 EXE、说明和许可文件，不包含 Data。传入 `-SkipZip` 可跳过压缩。
+- `-SideBySide` 保留旧版，输出到 `dist\0.6.0\GitLoom\GitLoom.exe`；不带参数时输出到 `dist\GitLoom\GitLoom.exe`。构建前请退出目标目录中的程序。
+- 发布包为 `dist\GitLoom-0.6.0-win-x64-portable.zip`，仅含 EXE、说明和许可文件，不包含 Data。传入 `-SkipZip` 可跳过压缩。
 - 开发调试可执行 `cargo run --manifest-path src-tauri/Cargo.toml --locked`。测试使用临时仓库和本地裸仓库，不会对外推送。
 
 桌面入口和 IPC 位于 `src-tauri/src/main.rs`，仓库操作位于 `process.rs`、`repo.rs`，命令预览和伪终端在 `terminal.rs`，错误诊断在 `error.rs`。Tauri 将 `public/` 资源编入 EXE，其中 `guide.js` 和 `terminal.js` 分别负责教程和终端界面。运行时使用系统提供的 WebView2 和 Git，不内置这两个程序。

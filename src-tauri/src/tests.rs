@@ -464,6 +464,98 @@ fn conflicts_require_saved_content_and_support_continue_or_abort() {
 }
 
 #[test]
+fn line_patch_roundtrip() {
+    let (_base, r) = setup();
+    r.run(&["config", "core.autocrlf", "false"]).unwrap();
+    let file = "代码 [1].txt";
+    let path = r.root.join(file);
+    fs::write(&path, "A\nB\nC\n").unwrap();
+    r.run(&["add", "."]).unwrap();
+    r.run(&["commit", "-m", "base"]).unwrap();
+    fs::write(&path, "A\nfirst\nB\nsecond\nC\n").unwrap();
+    let select = |tool: &str, line: &str| {
+        let mut q = action(&r, "patch", file);
+        q.tool = tool.into();
+        q.staged = tool == "unstageLines";
+        q.text = r.diff(&q).unwrap();
+        q.lines
+            .push(q.text.lines().position(|s| s == line).unwrap());
+        q
+    };
+    let apply = |q: &Request| {
+        let p = r.prepare_patch(q).unwrap();
+        p.verify(&r, q).unwrap();
+        let args = p.commands(q);
+        r.run(&args[0].iter().map(String::as_str).collect::<Vec<_>>())
+            .unwrap();
+    };
+    apply(&select("stageLines", "+first"));
+    assert_eq!(
+        r.run(&["show", &format!(":{file}")]).unwrap(),
+        "A\nfirst\nB\nC\n"
+    );
+    apply(&select("unstageLines", "+first"));
+    assert_eq!(r.run(&["show", &format!(":{file}")]).unwrap(), "A\nB\nC\n");
+    apply(&select("discardLines", "+second"));
+    assert_eq!(fs::read_to_string(&path).unwrap(), "A\nfirst\nB\nC\n");
+    let q = select("stageLines", "+first");
+    let patch = r.prepare_patch(&q).unwrap();
+    fs::write(&path, "changed").unwrap();
+    assert!(patch.verify(&r, &q).is_err());
+}
+
+#[test]
+fn amend_reset_and_reflog_recovery() {
+    let (_base, r) = setup();
+    let tool = |q: &Request| {
+        r.validate(q).unwrap();
+        for args in r.tool(q).unwrap() {
+            r.run(&args.iter().map(String::as_str).collect::<Vec<_>>())
+                .unwrap();
+        }
+    };
+    initial(&r);
+    let first = r.run(&["rev-parse", "HEAD"]).unwrap().trim().to_string();
+    fs::write(r.root.join("note"), "note").unwrap();
+    r.run(&["add", "."]).unwrap();
+    initial(&r);
+    let mut q = action(&r, "tool", "");
+    q.tool = "amend".into();
+    q.message = "amended".into();
+    tool(&q);
+    assert_eq!(
+        r.run(&["log", "-1", "--format=%s"]).unwrap().trim(),
+        "amended"
+    );
+    let mut q = action(&r, "tool", "");
+    q.tool = "reset".into();
+    q.mode = "soft".into();
+    q.id = first;
+    let old = q.head.clone();
+    tool(&q);
+    assert_eq!(
+        r.run(&["diff", "--cached", "--name-only"]).unwrap().trim(),
+        "note"
+    );
+    let mut q = action(&r, "tool", "recovered");
+    q.tool = "reflog".into();
+    assert!(r
+        .inspect(&q)
+        .unwrap()
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|row| row["id"] == old));
+    q.tool = "recover".into();
+    q.id = old.clone();
+    tool(&q);
+    assert_eq!(r.run(&["rev-parse", "recovered"]).unwrap().trim(), old);
+    q.tool = "reset".into();
+    q.mode = "hard".into();
+    assert!(r.tool(&q).is_err());
+}
+
+#[test]
 fn independent_and_tracking_branches() {
     let (_base, r) = setup();
     initial(&r);
@@ -541,6 +633,8 @@ fn prune_preview_and_fetch_summary() {
     let mut q = action(&r, "fetch", "");
     q.prune = true;
     let plan = terminal::Plan {
+        guard: None,
+        patch: None,
         ticket: 1,
         repo: r.clone(),
         request: q.clone(),

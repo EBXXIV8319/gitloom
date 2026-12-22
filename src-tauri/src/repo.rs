@@ -3,7 +3,7 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-fn check(ok: bool, message: &str) -> Result<()> {
+pub(crate) fn check(ok: bool, message: &str) -> Result<()> {
     if ok {
         Ok(())
     } else {
@@ -43,7 +43,7 @@ impl Repo {
             })
             .collect())
     }
-    fn index(&self) -> Result<String> {
+    pub(crate) fn index(&self) -> Result<String> {
         Ok(format!(
             "{:x}",
             Sha256::digest(self.run(&["ls-files", "--stage", "-z"])?)
@@ -586,6 +586,9 @@ impl Repo {
                         check(self.status()?.is_empty(), "请先提交或贮藏工作区改动。")?;
                     }
                 }
+            }
+            "tool" | "patch" => {
+                check(q.index == self.index()?, "暂存区已变化，请刷新后重新选择。")?;
             }
             "manual" => {}
             _ => return Err("未知操作".into()),

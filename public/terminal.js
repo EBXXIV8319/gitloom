@@ -84,11 +84,15 @@ export function createTerminal({api,ico,esc,context,complete,showLogs}) {
     job={action,data,message}
     shell(plan.cwd)
     const removing=action==='dropStash'||action==='clearStashes'
-    const risk=action==='manual'||action==='forceDeleteBranch'||removing||data.shared||action==='abortOp'
+    const destructive=['discard','remove','reset','discardLines','deleteTag','deleteRemote','deleteRemoteTag','rebase'].includes(data.tool)
+    const risk=action==='manual'||action==='forceDeleteBranch'||removing||data.shared||action==='abortOp'||destructive
     const note=action==='manual'?'直接使用本机 Git 权限，可能运行别名、外部工具或删除数据。请核对完整命令。':
       action==='forceDeleteBranch'?'跳过合并检查，未保留的提交可能丢失。':
       removing?(action==='dropStash'?'删除贮藏 '+data.id.slice(0,7):'清空全部 '+data.stash_ids.length+' 条贮藏')+'，此操作无法直接撤销。':'请核对目录和命令，取消不会执行。'
     find('.term-content').innerHTML='<div class="pending-lines">'+plan.lines.map(line=>'<div><b>$</b><pre>'+esc(line)+'</pre></div>').join('')+'</div><div id="pty"></div>'
+    if(plan.patch){
+      find('#pty').insertAdjacentHTML('beforebegin','<pre class="patch-view">'+esc(plan.patch)+'</pre>')
+    }
     if(action==='push'||action==='pull'){
       const remote=data.remote+'/'+(data.source?data.source.slice(11):data.name)
       const direction=action==='push'?data.name+' → '+remote:remote+' → '+data.name
@@ -100,7 +104,7 @@ export function createTerminal({api,ico,esc,context,complete,showLogs}) {
       find('#pty').insertAdjacentHTML('beforebegin','<div class="prune-list"><strong>'+title+'</strong>'+
         names.map(name=>'<div>'+ico('git-branch',15)+'<code>'+esc(name)+'</code></div>').join('')+'</div>')
     }
-    state('preview','待执行','<span class="'+(risk?'term-warn':'')+'">'+esc(data.syncHint||note)+'</span><div class="spacer"></div>'+
+    state('preview','待执行','<span class="'+(risk?'term-warn':'')+'">'+esc(data.syncHint||(destructive?'此操作可能删除改动或改变历史，请核对目标。':note))+'</span><div class="spacer"></div>'+
       (action==='manual'?button('edit','chevron-left','编辑'):'')+button('close','x','取消')+button('execute','play','执行','primary'))
     find('.term-actions [data-cmd=close]').focus()
   }

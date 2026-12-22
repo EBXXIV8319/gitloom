@@ -3,12 +3,14 @@
 mod conflict;
 mod error;
 mod fetch;
+mod patch;
 mod practice;
 mod process;
 mod repo;
 mod terminal;
 #[cfg(test)]
 mod tests;
+mod tools;
 
 use error::Result;
 use process::{Installation, Repo};
@@ -28,6 +30,10 @@ struct Request {
     op: String,
     cwd: PathBuf,
     action: String,
+    tool: String,
+    lines: Vec<usize>,
+    templates: Vec<String>,
+    mode: String,
     name: String,
     id: String,
     head: String,
@@ -230,9 +236,28 @@ impl Desktop {
                     Vec::new()
                 };
                 self.serial += 1;
+                let patch =
+                    if q.action == "patch" || (q.action == "init" && !q.templates.is_empty()) {
+                        Some(repo.prepare_patch(q)?)
+                    } else {
+                        None
+                    };
+                let commands = if let Some(p) = &patch {
+                    let mut commands = p.commands(q);
+                    if q.action == "init" {
+                        commands.insert(0, terminal::commands(q)?.remove(0));
+                    }
+                    commands
+                } else if q.action == "tool" {
+                    repo.tool(q)?
+                } else {
+                    terminal::commands(q)?
+                };
                 let plan = terminal::Plan {
+                    guard: repo.guard(q)?,
+                    patch,
                     stale,
-                    commands: terminal::commands(q)?,
+                    commands,
                     request: q.clone(),
                     repo,
                     ticket: self.serial,
@@ -262,6 +287,7 @@ impl Desktop {
             }
             "state" => repo.snapshot(q),
             "syncInfo" => repo.sync_info(q),
+            "inspect" => repo.inspect(q),
             "editConflict" => repo.edit_conflict(q),
             "inspectConflict" => repo.inspect_conflict(q),
             "files" => repo.files(&q.id),

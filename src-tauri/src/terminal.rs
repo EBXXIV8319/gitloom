@@ -131,6 +131,8 @@ pub fn commands(q: &Request) -> Result<Commands> {
 }
 
 pub struct Plan {
+    pub guard: Option<String>,
+    pub patch: Option<crate::patch::Patch>,
     pub stale: Vec<String>,
     pub request: Request,
     pub commands: Commands,
@@ -145,9 +147,15 @@ impl Plan {
             .iter()
             .map(|args| format!("git {}", shell_words::join(args)))
             .collect();
-        json!({"ticket":self.ticket,"lines":lines,"cwd":self.repo.root,"stale":self.stale})
+        json!({"ticket":self.ticket,"lines":lines,"cwd":self.repo.root,"stale":self.stale,"patch":self.patch.as_ref().map(|p| &p.body)})
     }
     pub fn start(self, size: PtySize) -> Result<Running> {
+        if self.guard != self.repo.guard(&self.request)? {
+            return Err("文件内容或远程地址已变化，请重新预览。".into());
+        }
+        if let Some(patch) = &self.patch {
+            patch.verify(&self.repo, &self.request)?;
+        }
         if self.request.action == "init" {
             match self.repo.run(&["rev-parse", "--git-dir"]) {
                 Ok(_) => return Err("该目录已属于一个 Git 仓库，请直接打开。".into()),
@@ -156,6 +164,9 @@ impl Plan {
             }
         } else {
             self.repo.validate(&self.request)?;
+            if self.request.action == "tool" && self.repo.tool(&self.request)? != self.commands {
+                return Err("操作目标发生变化，请重新预览。".into());
+            }
         }
         let fetch = if self.request.action == "fetch" {
             let remote = &self.request.remote;
@@ -176,6 +187,7 @@ impl Plan {
             .cloned()
             .unwrap_or_else(|| "git".into());
         thread::spawn(move || {
+            let _patch = self.patch;
             let result = execute(&self.repo, self.commands, size, &control, &output);
             let _ = output.send(Event::Exit(result));
         });

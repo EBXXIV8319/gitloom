@@ -1,4 +1,4 @@
-export function createBranches({context,button,ico,esc,dialog,field,stashMenu,api}) {
+export function createBranches({context,button,ico,esc,dialog,field,stashMenu,api,actions}) {
   const menu=document.createElement('div')
   menu.id='branch-menu'
   menu.setAttribute('role','menu')
@@ -24,6 +24,7 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu,ap
       content+=item('refHistory','history','查看提交历史')
       if(!current)content+=item('merging','git-merge','合并到当前分支…')
       content+='<hr>'+item('publish','arrow-up-from-line','推送到同名分支并跟踪…')
+      content+=item('pushAs','arrow-up','推送到指定分支…')
       if(current)content+=item('pull','arrow-down','拉取更新…')
       content+=item('chooseUpstream','cloud',r.upstream?'更改上游…':'设置上游…')
       if(r.upstream)content+=item('unsetUpstream','minus','取消上游跟踪…')
@@ -40,9 +41,11 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu,ap
   function show(row,x,y,keyboard){
     hide()
     const stash=row.hasAttribute('data-slot')
-    menu.innerHTML=stash?stashMenu(row):branchMenu(row)
+    const branch=row.matches('.ref')&&context().refs[row.dataset.i].kind!=='tags'
+    menu.innerHTML=stash?stashMenu(row):(branch?branchMenu(row):'')+actions.menu(row)
+    menu.scrollTop=0
     menu.querySelectorAll('button').forEach(el=>{
-      if(!stash){
+      if(branch&&!el.dataset.act.startsWith('op-')){
         el.dataset.i=row.dataset.i
         el.dataset.branchMenu='1'
       }
@@ -55,7 +58,7 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu,ap
     menu.style.top=Math.max(6,Math.min(y,innerHeight-menu.offsetHeight-6))+'px'
     if(keyboard)menu.querySelector('button').focus()
   }
-  const selector='aside .ref[aria-haspopup=menu],.row[data-slot]'
+  const selector='aside .ref,.row[data-id],.file,[data-line]'
   document.addEventListener('contextmenu',e=>{
     const row=e.target.closest(selector)
     if(!row){hide();return}
@@ -72,7 +75,7 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu,ap
       if(e.key==='Escape'||e.key==='Tab'){hide();anchor.focus();return}
       if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return
       e.preventDefault()
-      const items=[...menu.querySelectorAll('button')]
+      const items=[...menu.querySelectorAll('button:enabled')]
       const at=items.indexOf(document.activeElement)
       const next=e.key==='Home'?0:e.key==='End'?items.length-1:e.key==='ArrowDown'?at+1:at<=0?items.length-1:at-1
       items[next%items.length].focus()
@@ -113,7 +116,7 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu,ap
     $('#modal [data-act=setUpstream]').dataset.i=refs.indexOf(local)
   }
 
-  async function sync(local,pull,publish){
+  async function sync(local,pull,publish,custom=false){
     const repo=context()
     if(!local)throw Error('请先切换到已有提交的本地分支。')
     if(!repo.remotes.length)throw Error('当前仓库尚未关联远程地址。')
@@ -134,22 +137,29 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu,ap
         if(pull)selected=options.length-1
       }
     }
-    const title=pull?'拉取':publish?'推送并跟踪同名分支':'推送'
+    const title=custom?'推送到指定分支':pull?'拉取':publish?'推送并跟踪同名分支':'推送'
     dialog(title,`<p>本地分支：<strong>${esc(local.name)}</strong><br>当前上游：${esc(local.upstream||'未设置')}${local.gone?'（远端已删除）':''}</p>
       <label class="field">${pull?'拉取来源':'推送目标'}<select id="syncTarget">${selected<0?'<option value="" selected disabled>请选择远程目标</option>':''}${options.map((o,i)=>
         `<option value="${i}" ${i===selected?'selected':''}>${esc(o.remote+'/'+o.branch)}${o.tracked?'（当前上游）':''}</option>`).join('')}</select></label>
+      ${custom?field('pushAsName','目标分支名称',local.name):''}
       ${pull?'':`<label class="prune-option"><input type="checkbox" id="setTracking" ${publish||!local.upstreamRef?'checked':''}>推送成功后将目标设为上游</label>`}
       <p id="syncHint"></p>`,'confirmSync','预览'+(pull?'拉取':'推送'))
     const select=$('#syncTarget')
     const tracking=$('#setTracking')
+    const destination=()=>{
+      const option=options[select.value]
+      if(!option||!custom)return option
+      const branch=$('#pushAsName').value.trim()
+      return {...option,branch,source:'refs/heads/'+branch,tracked:option.remote===upstream&&local.upstreamBranch==='refs/heads/'+branch}
+    }
     const confirm=$('#modal [data-act=confirmSync]')
     const shared=dest=>!pull && (dest.branch!==local.name || dest.remote==='upstream' ||
       (repo.remotes.length>1 && (dest.remote===upstream || dest.remote!==(pushRemote||fallback))) ||
       ['main','master','develop'].includes(dest.branch))
     const update=()=>{
-      const dest=options[select.value]
+      const dest=destination()
       const hint=$('#syncHint')
-      confirm.disabled=!dest || !routes[dest.remote] || (!pull && routes[dest.remote].count!==1)
+      confirm.disabled=!dest?.branch || !routes[dest.remote] || (!pull && routes[dest.remote].count!==1)
       if(confirm.disabled){
         hint.className='warning'
         hint.textContent=!dest?'未找到可用的默认目标，请明确选择。':'目标地址不可用或包含多个推送地址，请检查远程配置。'
@@ -164,9 +174,10 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu,ap
     }
     select.onchange=update
     if(tracking)tracking.onchange=update
+    if(custom)$('#pushAsName').oninput=update
     update()
     confirm.request=()=>{
-      const dest=options[select.value]
+      const dest=destination()
       const {remote,source}=dest
       return {action,data:{remote,source,name:local.name,id:local.id,upstream:local.upstreamRef,
         route:routes[remote].token,track:!!tracking?.checked,shared:shared(dest),syncHint:$('#syncHint').textContent}}

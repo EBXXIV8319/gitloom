@@ -1,6 +1,7 @@
 import {createTerminal} from './terminal.js'
 import {createGuide} from './guide.js'
 import {createBranches} from './branches.js'
+import {createActions} from './actions.js'
 
 const $ = s => document.querySelector(s)
 const app = $('#app'), modal = $('#modal')
@@ -99,7 +100,7 @@ function sidebar() {
     return `<section><div class="group"><button data-act="fold" data-kind="${kind}">${ico(localStorage[kind]?'chevron-right':'chevron-down',14)}${label}</button>${kind==='heads'?button('create','plus','新建分支'):''}</div>
     ${localStorage[kind]?'':rows.map(r=>{
       const active=kind==='heads'&&r.name===repo.branch
-      return `<button class="ref ${active?'current':''}" data-act="ref" data-i="${r.i}" ${kind==='tags'?'':'aria-haspopup="menu"'} title="${esc(r.name)}">${ico(icon,16)}<span>${esc(r.name)}</span>${goneBadge(r)}${active?ico('check',15):''}</button>`
+      return `<button class="ref ${active?'current':''}" data-act="ref" data-i="${r.i}" aria-haspopup="menu" title="${esc(r.name)}">${ico(icon,16)}<span>${esc(r.name)}</span>${goneBadge(r)}${active?ico('check',15):''}</button>`
     }).join('') || '<p class="muted">暂无</p>'}</section>`
   }
   return `<div class="brand"><img src="/logo.svg" width="32">GitLoom${button('sidebar','panel-left','收起侧栏')}</div>
@@ -141,7 +142,7 @@ function history() {
     ${button('stashBranch','git-branch','恢复到新分支','','新分支')}
     ${button('dropStash','trash-2','删除选中的贮藏','danger','删除')}
     ${button('clearStashes','archive','清空全部贮藏','danger','清空')}
-  </div>`:''}<div class="spacer"></div>
+  </div>`:`<div class="history-tools">${button('op-log','history','Reflog · 找回提交','','Reflog')}${button('op-newTag','tag','新建标签')}${button('op-amend','git-commit-horizontal','修改最近提交（Amend）')}${button('op-undo','undo-2','撤销最近提交并保留修改')}</div>`}<div class="spacer"></div>
   <label class="search">${ico('search',16)}<input type="search" id="query" placeholder="${innerWidth<760?'搜索':stash?'搜索贮藏':'搜索提交、作者或哈希'}" value="${esc(state.query)}"></label>
   ${stash?'':`<label class="filter">${ico('git-branch',16)}<select aria-label="筛选分支" id="filter"><option value="">所有分支</option>${repo.refs.map(r=>`<option value="${esc(r.ref)}" ${state.filter===r.ref?'selected':''}>${esc(r.name)}</option>`).join('')}</select>${ico('chevron-down',14)}</label>`}</div>
   <div id="rows"></div></div><div id="details"></div>`
@@ -291,7 +292,7 @@ function work() {
   }
   $('article').className='working '+(state.expanded?'expanded':'')
   $('article').innerHTML=`<div id="files">
-  <div class="bar"><h1>工作区</h1><div class="spacer"></div>${repo.operation||unresolved.length?'':button('put','archive','贮藏当前改动','','贮藏')}</div>
+  <div class="bar"><h1>工作区</h1><div class="spacer"></div>${button('op-ignore','file-text','编辑 .gitignore')}${repo.operation||unresolved.length?'':button('put','archive','贮藏当前改动','','贮藏')}</div>
   ${operationPanel(unresolved.length)}
   <div id="list">${workingList()}</div>
   ${repo.operation||unresolved.length?'':`<div class="commit"><textarea placeholder="描述这次改动…" id="draft">${esc(draft)}</textarea>
@@ -305,15 +306,15 @@ function highlight(code) {
 }
 function diffRows() {
   let old=0, next=0
-  const lines=raw.split('\n').map(line=>{
+  const lines=raw.split('\n').map((line,index)=>{
     const range=line.match(/^@@ -(\d+).*?\+(\d+)/)
-    if(range) { old=+range[1];next=+range[2];return {type:'hunk',code:esc(line)} }
+    if(range) { old=+range[1];next=+range[2];return {index,type:'hunk',code:esc(line)} }
     if(!line || line.startsWith('\\')) return null
     const type=line[0]==='+'?'add':line[0]==='-'?'del':'same'
-    return {type,old:type==='add'?'':old++,next:type==='del'?'':next++,code:highlight(line.slice(1)),sign:line[0]}
+    return {index,type,old:type==='add'?'':old++,next:type==='del'?'':next++,code:highlight(line.slice(1)),sign:line[0]}
   }).filter(Boolean)
-  const renderLine=(l,side='')=>!l?'<div class="blank"></div>':l.type==='hunk'?`<div class="hunk">${l.code}</div>`:
-    `<div class="line ${l.type}">${side!=='right'?'<b>'+l.old+'</b>':''}${side!=='left'?'<b>'+l.next+'</b>':''}<b>${l.sign}</b><span>${l.code}</span></div>`
+  const renderLine=(l,side='')=>!l?'<div class="blank"></div>':l.type==='hunk'?`<div class="hunk" tabindex="0" data-line="${l.index}">${l.code}</div>`:
+    `<div class="line ${l.type}" data-line="${l.index}" data-next="${l.next||l.old}" tabindex="0">${side!=='right'?'<b>'+l.old+'</b>':''}${side!=='left'?'<b>'+l.next+'</b>':''}<b>${l.sign}</b><span>${l.code}</span></div>`
   if(!split) return lines.map(l=>renderLine(l)).join('')
   let html=''
   for(let i=0;i<lines.length;) {
@@ -327,6 +328,7 @@ function diffRows() {
   return html
 }
 function showDiff() {
+  actions.resetLines()
   if(state.view==='work'&&conflicts().some(f=>f.name===state.file)){
     $('#diff').innerHTML=`<div class="diffbar conflict-bar">${ico('circle-alert',16)}<strong title="${esc(state.file)}">${esc(state.file)}</strong><div class="spacer"></div>
       ${button('editConflict','file-text','使用记事本编辑','','编辑')}${button('resolve','check','标记已解决','primary','标记已解决')}</div>
@@ -337,6 +339,7 @@ function showDiff() {
   const noCode=!raw?'没有文本差异':raw.startsWith('Binary files')?'二进制文件':null
   $('#diff').innerHTML=`<div class="diffbar">${ico('file-code-2',16)}<strong title="${esc(state.file)}">${esc(state.file.split('/').pop())}</strong>
   <span class="pos">+${added}</span><span class="neg">−${removed}</span><div class="spacer"></div>
+  ${state.view==='work'&&!noCode?`<button disabled data-act="op-selectedLines" title="${state.staged?'取消暂存选中行':'暂存选中行'}">${ico(state.staged?'minus':'plus',15)}${state.staged?'取消暂存':'暂存'} <span>0</span></button>`:''}
   <div class="seg">${button('unified','align-justify','统一视图',split?'':'on')}${button('split','columns-2','左右对比',split?'on':'')}</div>
   ${button('expand',state.expanded?'minimize-2':'maximize-2',state.expanded?'还原':'放大差异')}</div>
   ${noCode?empty(noCode,'file-text'):`<div class="code"><div class="${split?'pair':''}">${diffRows()}</div></div>`}`
@@ -436,7 +439,8 @@ async function refresh() {
   if($('.working #list'))$('#list').scrollTop=fileTop
 }
 const terminal=createTerminal({api,ico,esc,context:()=>repo,complete,showLogs})
-const branches=createBranches({context:()=>repo,button,ico,esc,dialog,field,stashMenu,api})
+const actions=createActions({api,context:()=>({repo,state,raw}),dialog,button,field,esc,ico,toast,mutate,selectRow})
+const branches=createBranches({context:()=>repo,button,ico,esc,dialog,field,stashMenu,api,actions})
 const guide=createGuide({ico,esc,button,context:()=>({repo,demo}),open,preview:(...args)=>terminal.preview(...args),
   navigate:view=>{reset();state.view=view;render()},run,openDialog})
 function mutate(action,data={},message='操作完成'){
@@ -452,6 +456,11 @@ async function complete({action,data,message},ok) {
   modal.close()
   if(action==='init')return open(data.name)
   if(action==='manual')reset()
+  if(action==='tool'){
+    if(!['details','compare','fileLog','fileDiff','blame','export','archive'].includes(data.tool))reset()
+    if(['discard','remove','untrack','undo','reset','squash','stashPath'].includes(data.tool))state.view='work'
+    if(data.tool==='amend')draft=''
+  }
   if(['deleteBranch','forceDeleteBranch'].includes(action) && state.filter==='refs/heads/'+data.name) reset()
   if(['commit','create','createFrom','switch','merge','pull'].includes(action)) {
     reset()
@@ -509,6 +518,7 @@ async function enterGit() {
 }
 
 async function act(action,el) {
+  if(action.startsWith('op-'))return actions.run(action.slice(3),el)
   const index=Number(el.dataset.i)
   const ref=repo?.refs[index]
   const current=repo?.refs.find(r=>r.kind==='heads'&&r.name===repo.branch)
@@ -557,9 +567,12 @@ async function act(action,el) {
     case 'init':
       target=val('path')
       if(!target) throw Error('请先选择一个已存在的文件夹。')
-      dialog('初始化 Git 仓库',`<p>将在 ${esc(target)} 创建 .git 目录。已有文件不会自动提交。</p>`,'initialize','初始化')
+      dialog('初始化 Git 仓库',`<p>将在 ${esc(target)} 创建 .git 目录。已有文件不会自动提交。</p>
+        <label class="prune-option"><input type="checkbox" id="readme">创建 README.md</label>
+        ${field('mit','MIT 许可证署名（留空不创建）')}
+        <label class="field">.gitignore 模板<select id="ignoreTemplate"><option value="">不创建</option><option value="node">Node.js</option><option value="python">Python</option><option value="rust">Rust</option></select></label>`,'initialize','初始化')
       break
-    case 'initialize': return mutate('init',{name:target},'已初始化仓库')
+    case 'initialize': return mutate('init',{name:target,message:val('mit'),templates:[$('#readme').checked?'readme':'',val('mit')?'mit':'',val('ignoreTemplate')].filter(Boolean)},'已初始化仓库')
     case 'identity':
       dialog('仓库设置',`<p>${esc(repo.cwd)}</p>${field('name','提交者姓名',repo.user)}${field('email','提交者邮箱',repo.email)}<p>仅在当前仓库中使用此身份。</p>
         <h3>GitLoom 使用的 Git</h3><p id="current-git">${esc(gitInfo.file)}</p>
@@ -711,6 +724,7 @@ async function act(action,el) {
       break
     }
     case 'confirmClear':return mutate('clearStashes',{confirmation:val('confirmClear'),stash_ids:repo.stashes.map(c=>c.id)},'已清空贮藏区')
+    case 'pushAs':return branches.sync(ref,false,false,true)
     case 'pull':case 'push':case 'publish':return branches.sync(action==='publish'?ref:current,action==='pull',action==='publish')
     case 'confirmSync': {
       const request=el.request()
@@ -756,6 +770,8 @@ async function run(fn) {
   finally {busy=false;clearTimeout(t);document.body.classList.remove('busy')}
 }
 document.addEventListener('click',e=>{
+  const line=e.target.closest('.working .line.add,.working .line.del')
+  if(line&&!window.getSelection().toString()){actions.toggleLine(line,e);return}
   const el=e.target.closest('[data-act]')
   if(!el)return
   e.preventDefault()

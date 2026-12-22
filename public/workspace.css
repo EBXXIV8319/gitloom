@@ -60,6 +60,19 @@ main:has(#coach:empty) { grid-template-rows:66px minmax(0,1fr) }
 #branch-menu .option.danger { color:var(--red); margin:0; border:0 }
 #branch-menu hr { border:none; border-top:1px solid var(--line); margin:4px }
 .ref[aria-expanded=true] { background:var(--active) }
+.history-tools { display:flex; align-items:center; gap:2px }
+.history-tools button { font-size:13px; padding:0 7px }
+.recovery { overflow:auto; max-height:60vh }
+.recovery button { height:auto; padding:9px; display:grid; grid-template-columns:minmax(0,1fr) auto; text-align:left; gap:4px }
+.recovery code { color:var(--accent); font-size:12px }
+.recovery .icon { grid-area:1/2/3/3 }
+.op-text { width:100%; min-height:156px; max-height:40vh; resize:vertical; border:1px solid var(--line); border-radius:6px; padding:10px; font:14px/1.5 Consolas,"Microsoft YaHei UI",monospace }
+.working .line:is(.add,.del) { cursor:pointer }
+.working .line.marked { box-shadow:inset 4px 0 var(--accent); background:var(--active); outline:1px solid var(--accent); outline-offset:-1px }
+.patch-view { overflow:auto; max-height:30vh; color:#ddede8; font:13px/1.5 Consolas,"Microsoft YaHei UI",monospace }
+#terminal:not([data-mode=preview]) .patch-view { display:none }
+[data-act=op-selectedLines] { color:var(--accent); font-size:13px }
+@media(max-width:1100px){ .history-tools button { padding:0 4px } .history-tools button:first-child { font-size:0; gap:0 } .bar:has(.history-tools) .search input { width:100% } }
 .op-panel { padding:12px 16px; background:var(--sub); border-bottom:1px solid var(--line); font-size:13px }
 .op-panel p { margin:5px 0 0; color:var(--muted) }
 .op-panel>div { display:flex; align-items:center; gap:6px; margin-top:9px }
