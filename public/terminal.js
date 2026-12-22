@@ -90,6 +90,10 @@ export function createTerminal({api,ico,esc,context,complete,showLogs}) {
       action==='forceDeleteBranch'?'跳过合并检查，未保留的提交可能丢失。':
       removing?(action==='dropStash'?'删除贮藏 '+data.id.slice(0,7):'清空全部 '+data.stash_ids.length+' 条贮藏')+'，此操作无法直接撤销。':'请核对目录和命令，取消不会执行。'
     find('.term-content').innerHTML='<div class="pending-lines">'+plan.lines.map(line=>'<div><b>$</b><pre>'+esc(line)+'</pre></div>').join('')+'</div><div id="pty"></div>'
+    if(action==='connection'){
+      const desc={clone:'克隆到 '+data.name,login:'使用 Git Credential Manager 授权',logout:'注销系统凭据中的 '+data.account,removeRemote:'移除本地远程配置与跟踪记录，不删除服务器仓库。'}
+      if(desc[data.tool])find('#pty').insertAdjacentHTML('beforebegin','<div class="sync-preview">'+esc(desc[data.tool])+'</div>')
+    }
     if(plan.patch){
       find('#pty').insertAdjacentHTML('beforebegin','<pre class="patch-view">'+esc(plan.patch)+'</pre>')
     }

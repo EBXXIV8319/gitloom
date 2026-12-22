@@ -96,14 +96,17 @@ impl Repo {
             }
             args.extend(["--all", remote]);
             let addresses = self.run(&args)?;
+            let transport = self.transport_label(addresses.lines().next().unwrap_or_default());
             // Bind a preview to the actual URL(s) without returning credentials to the UI.
             let token = format!(
                 "{:x}",
-                Sha256::digest(format!("{branch_remote:?}:{default_remote:?}:{addresses}"))
+                Sha256::digest(format!(
+                    "{branch_remote:?}:{default_remote:?}:{addresses}:{transport}"
+                ))
             );
             routes.insert(
                 remote.into(),
-                json!({"token":token,"count":addresses.lines().count()}),
+                json!({"token":token,"count":addresses.lines().count(),"transport":transport}),
             );
         }
         Ok(json!({"pushRemote":branch_remote.or(default_remote),"routes":routes}))
@@ -590,7 +593,7 @@ impl Repo {
             "tool" | "patch" => {
                 check(q.index == self.index()?, "暂存区已变化，请刷新后重新选择。")?;
             }
-            "manual" => {}
+            "manual" | "connection" => {}
             _ => return Err("未知操作".into()),
         }
         Ok(json!(true))

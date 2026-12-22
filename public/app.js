@@ -2,6 +2,7 @@ import {createTerminal} from './terminal.js'
 import {createGuide} from './guide.js'
 import {createBranches} from './branches.js'
 import {createActions} from './actions.js'
+import {createAccounts} from './accounts.js'
 
 const $ = s => document.querySelector(s)
 const app = $('#app'), modal = $('#modal')
@@ -107,7 +108,7 @@ function sidebar() {
     <nav>${nav('work','layers','工作区',repo.files.length)}${nav('history','history','提交历史')}${nav('stash','archive','贮藏区',repo.stashes.length)}
     ${group('heads','本地分支','git-branch')}${group('remotes','远程分支','cloud')}${group('tags','标签','tag')}</nav>
     <div class="scenery"></div>
-    <div class="tools">${button('identity','settings','仓库设置','settings','仓库设置')}${button('logs','file-text','错误日志','','日志')}</div>`
+    <div class="tools">${button('identity','settings','账号与认证 · 仓库设置','settings','账号与认证')}${button('logs','file-text','错误日志','','日志')}</div>`
 }
 function toolbar() {
   const sync=(action,icon,title,desc,count=0)=>button(action,icon,title+' · '+desc,action==='push'?'push':'',`<span>${title}${count?' '+count:''}</span>`)
@@ -372,7 +373,7 @@ const field=(key,title,value='',placeholder='')=>`<label class="field">${title}<
 function openDialog() {
   dialog('打开本地仓库',`<p>仅打开你信任的项目。提交和切换分支时可能执行仓库中的 Git 钩子。</p>
     ${field('path','项目文件夹','','文件夹绝对路径')}
-    <div class="options">${windows?button('browse','folder-open','浏览文件夹','','浏览文件夹'):''}${button('init','folder-plus','初始化新仓库','','初始化仓库')}</div>
+    <div class="options">${windows?button('browse','folder-open','浏览文件夹','','浏览'):''}${button('net-clone','cloud-download','克隆仓库','','克隆仓库')}${button('init','folder-plus','初始化新仓库','','初始化仓库')}</div>
     <h3>最近打开</h3>${recent().map((dir,i)=>`<button type="button" class="option" data-act="recent" data-i="${i}">${ico('folder-git-2')}<span>${esc(dir)}</span></button>`).join('')}
     ${button('demo','layers','打开练习仓库','option','练习仓库')}`,'choose','打开')
 }
@@ -439,6 +440,7 @@ async function refresh() {
   if($('.working #list'))$('#list').scrollTop=fileTop
 }
 const terminal=createTerminal({api,ico,esc,context:()=>repo,complete,showLogs})
+const accounts=createAccounts({api,context:()=>repo,git:()=>gitInfo,ico,esc,button,dialog,field,mutate,openDialog})
 const actions=createActions({api,context:()=>({repo,state,raw}),dialog,button,field,esc,ico,toast,mutate,selectRow})
 const branches=createBranches({context:()=>repo,button,ico,esc,dialog,field,stashMenu,api,actions})
 const guide=createGuide({ico,esc,button,context:()=>({repo,demo}),open,preview:(...args)=>terminal.preview(...args),
@@ -447,13 +449,21 @@ function mutate(action,data={},message='操作完成'){
   return terminal.preview(action,data,message)
 }
 async function complete({action,data,message},ok) {
+  if(action==='connection'&&data.tool==='test')return
+  if(action==='connection'&&data.tool==='clone'){
+    if(ok)return open(data.name)
+    accounts.retry()
+    return
+  }
   if(action==='fetch' && state.filter.startsWith('refs/remotes/'+data.remote+'/'))reset()
   if(!ok){
     if(action!=='init')await refresh()
     if(repo.operation||conflicts().length){modal.close();reset();state.view='work';render()}
     return
   }
-  modal.close()
+  // Refresh account panels in place so the terminal stays on top until dismissed.
+  const accountPanel=action==='connection'||action==='identity'
+  if(!accountPanel)modal.close()
   if(action==='init')return open(data.name)
   if(action==='manual')reset()
   if(action==='tool'){
@@ -471,6 +481,7 @@ async function complete({action,data,message},ok) {
   if(action==='stash'||action==='clearStashes')reset()
   if(['resolve','continueOp','abortOp'].includes(action)){reset();state.view='work'}
   await refresh()
+  if(accountPanel)await accounts.after(action,data)
   guide.completed(action,data)
   if(message)toast(message)
 }
@@ -518,6 +529,7 @@ async function enterGit() {
 }
 
 async function act(action,el) {
+  if(action.startsWith('net-'))return accounts.run(action.slice(4),el)
   if(action.startsWith('op-'))return actions.run(action.slice(3),el)
   const index=Number(el.dataset.i)
   const ref=repo?.refs[index]
@@ -544,8 +556,7 @@ async function act(action,el) {
       if(!info.supported)throw Error('请选择 Git 2.28 或更高版本。')
       await api('useGit')
       gitInfo=info
-      $('#current-git').textContent=info.file
-      return
+      return accounts.show('identity')
     }
     case 'useGit': return enterGit()
     case 'close': modal.close();break
@@ -573,12 +584,7 @@ async function act(action,el) {
         <label class="field">.gitignore 模板<select id="ignoreTemplate"><option value="">不创建</option><option value="node">Node.js</option><option value="python">Python</option><option value="rust">Rust</option></select></label>`,'initialize','初始化')
       break
     case 'initialize': return mutate('init',{name:target,message:val('mit'),templates:[$('#readme').checked?'readme':'',val('mit')?'mit':'',val('ignoreTemplate')].filter(Boolean)},'已初始化仓库')
-    case 'identity':
-      dialog('仓库设置',`<p>${esc(repo.cwd)}</p>${field('name','提交者姓名',repo.user)}${field('email','提交者邮箱',repo.email)}<p>仅在当前仓库中使用此身份。</p>
-        <h3>GitLoom 使用的 Git</h3><p id="current-git">${esc(gitInfo.file)}</p>
-        ${button('chooseGit','folder-open','更换所有仓库使用的 Git','','更换 git.exe')}`,'save','保存')
-      break
-    case 'save':return mutate('identity',{name:val('name'),email:val('email')},'提交身份已更新')
+    case 'identity':return accounts.show('identity')
     case 'refresh': return mutate('refresh',{},'仓库已刷新')
     case 'history':case 'stash':case 'work':
       reset();state.view=action;await refresh();break

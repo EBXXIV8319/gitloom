@@ -171,6 +171,7 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu,ap
       hint.textContent=pull?'仅快进更新当前分支，不改变跟踪关系。':
         (shared(dest)?'可能是团队仓库或不同名分支，请核对目标。\n':'')+
         (changing?'上游：'+(local.upstream||'未设置')+' → '+target:'上游保持不变：'+(local.upstream||'未设置'))
+      hint.textContent+='\n'+routes[dest.remote].transport
     }
     select.onchange=update
     if(tracking)tracking.onchange=update

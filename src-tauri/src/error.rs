@@ -68,6 +68,7 @@ fn operation(op: &str) -> &'static str {
         "identity" => "设置身份",
         "open" => "打开仓库",
         "init" => "初始化仓库",
+        "connection" => "远程仓库与认证",
         "demo" => "打开练习仓库",
         "state" => "刷新仓库",
         "files" => "查看文件",

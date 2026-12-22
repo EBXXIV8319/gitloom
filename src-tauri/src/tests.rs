@@ -41,6 +41,193 @@ fn initial(r: &Repo) {
 }
 
 #[test]
+fn connections_reject_embedded_secrets_and_unsafe_targets() {
+    let (base, r) = setup();
+    let mut q = action(&r, "connection", "");
+    q.tool = "clone".into();
+    q.name = base.path().join("my clone").to_string_lossy().into();
+    for s in [
+        "https://person:private@github.com/a/b",
+        "https://example.org/a?token=private",
+        "ext::helper",
+        "--config",
+        "file:///tmp/a\nb",
+    ] {
+        q.source = s.into();
+        assert!(r.connection(&q).is_err(), "accepted {s}");
+    }
+    q.source = "https://github.com/org/project.git".into();
+    q.account = "developer".into();
+    let args = &r.connection(&q).unwrap()[0];
+    assert!(
+        args.contains(&"--progress".into())
+            && args.contains(&"credential.https://github.com.username=developer".into())
+    );
+    q.source = "git@github.com:org/project.git".into();
+    assert!(r.connection(&q).is_err());
+    q.account.clear();
+    assert!(r.connection(&q).is_ok());
+    q.name = r.root.to_string_lossy().into();
+    assert!(r.connection(&q).is_err());
+    q.action = "manual".into();
+    q.text = "git credential-manager github login --pat private".into();
+    assert!(accounts::reject_secrets(&q).is_err());
+    r.run(&[
+        "remote",
+        "add",
+        "hidden",
+        "https://user:private@example.org/org/project",
+    ])
+    .unwrap();
+    assert!(!r.remote_info().unwrap().to_string().contains("private"));
+}
+
+#[test]
+fn remote_management_and_account_scope() {
+    let (base, r) = setup();
+    initial(&r);
+    let global = base.path().join("test.gitconfig");
+    let apply = |q: &Request| {
+        for args in r.connection(q).unwrap() {
+            r.with_env(
+                &args.iter().map(String::as_str).collect::<Vec<_>>(),
+                &[("GIT_CONFIG_GLOBAL", global.to_str().unwrap())],
+            )
+            .unwrap();
+        }
+    };
+    let mut q = action(&r, "connection", "");
+    q.tool = "bind".into();
+    q.account = "first".into();
+    q.mode = "global".into();
+    apply(&q);
+    let key = "credential.https://github.com.username";
+    assert_eq!(
+        r.run(&["config", "--file", global.to_str().unwrap(), key])
+            .unwrap()
+            .trim(),
+        "first"
+    );
+    q.mode = "local".into();
+    q.account = "second".into();
+    apply(&q);
+    assert_eq!(r.run(&["config", "--local", key]).unwrap().trim(), "second");
+    assert_eq!(
+        r.transport_label("https://github.com/org/test.git"),
+        "HTTPS 指定账号：second"
+    );
+    assert!(r
+        .transport_label("git@github.com:org/test.git")
+        .starts_with("SSH"));
+    q.account.clear();
+    apply(&q);
+    assert!(r.run(&["config", "--local", key]).is_err());
+    q.tool = "addRemote".into();
+    q.source = "../test.git".into();
+    q.text = "git@mygit.example:owner/repo".into();
+    r.run(&["init", "--bare", "../test.git"]).unwrap();
+    apply(&q);
+    assert_eq!(r.remote_info().unwrap()[0]["push"][0], q.text);
+    assert!(r.access(&q).is_ok());
+    q.tool = "editRemote".into();
+    q.text.clear();
+    let original = r.guard(&q).unwrap();
+    apply(&q);
+    assert_ne!(r.guard(&q).unwrap(), original);
+    assert_eq!(
+        r.run(&["remote", "get-url", "--push", "origin"])
+            .unwrap()
+            .trim(),
+        q.source
+    );
+    q.tool = "removeRemote".into();
+    assert!(r.connection(&q).is_err());
+    q.confirmation = "origin".into();
+    apply(&q);
+    assert!(r.remote_info().unwrap().as_array().unwrap().is_empty());
+    assert!(base.path().join("test.git").exists());
+}
+
+#[test]
+fn auth_verification_without_persistent_credentials() {
+    let (_base, r) = setup();
+    let mut q = action(&r, "connection", "");
+    q.host = "git.example.org".into();
+    q.tool = "login".into();
+    q.mode = "device".into();
+    let args = &r.connection(&q).unwrap()[0];
+    assert!(args.contains(&"--device".into()) && args.contains(&"https://git.example.org".into()));
+    q.mode = "browser".into();
+    q.account = "developer".into();
+    let args = &r.connection(&q).unwrap()[0];
+    assert!(args.contains(&"--browser".into()) && args.contains(&"--force".into()));
+    q.tool = "logout".into();
+    assert!(r.connection(&q).is_err());
+    q.confirmation = q.account.clone();
+    assert!(r.connection(&q).is_ok());
+    q.remote.clear();
+    q.mode = "pat".into();
+    q.text = "TESTVALUE".into();
+    let written = std::cell::Cell::new(false);
+    let save = |verb: &str, input: &str| -> Result<String> {
+        assert_eq!(verb, "store");
+        assert!(input.contains("username=developer\npassword=TESTVALUE\n"));
+        written.set(true);
+        Ok(String::new())
+    };
+    for code in ["401", "403", "404"] {
+        let err = r
+            .authorize(
+                &q,
+                |_, _, _| accounts::api_response(code, "TESTVALUE"),
+                save,
+            )
+            .unwrap_err();
+        assert!(!err.message.contains("TESTVALUE"));
+        assert!(!written.get());
+    }
+    let result = r
+        .authorize(&q, |_, _, _| Ok(json!({"login":"developer"})), save)
+        .unwrap();
+    assert!(written.get());
+    assert!(!result.to_string().contains("TESTVALUE"));
+    q.mode = "check".into();
+    q.remote = "origin".into();
+    q.branch = "main".into();
+    r.run(&[
+        "remote",
+        "add",
+        "origin",
+        "https://git.example.org/org/project.git",
+    ])
+    .unwrap();
+    let get = |verb: &str, _: &str| -> Result<String> {
+        assert_eq!(verb, "get");
+        Ok("password=TESTVALUE\n".into())
+    };
+    assert!(r
+        .authorize(&q, |_, _, _| Ok(json!({"login":"wrong"})), get)
+        .is_err());
+    let checked = r
+        .authorize(
+            &q,
+            |h, endpoint, token| {
+                assert_eq!(h, "git.example.org");
+                assert_eq!(token, "TESTVALUE");
+                Ok(match endpoint {
+                    "user" => json!({"login":"developer"}),
+                    "repos/org/project" => json!({"permissions":{"pull":true,"push":false}}),
+                    _ => json!({"protected":true}),
+                })
+            },
+            get,
+        )
+        .unwrap();
+    assert_eq!(checked["protected"], true);
+    assert_eq!(checked["permissions"]["push"], false);
+}
+
+#[test]
 fn manual_git_args() {
     let mut q = Request {
         action: "manual".into(),

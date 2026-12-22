@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod accounts;
 mod conflict;
 mod error;
 mod fetch;
@@ -49,6 +50,8 @@ struct Request {
     message: String,
     email: String,
     remote: String,
+    host: String,
+    account: String,
     route: String,
     operation: String,
     file_state: String,
@@ -219,8 +222,13 @@ impl Desktop {
             root: q.cwd.clone(),
         };
         match q.op.as_str() {
+            "accounts" => repo.accounts(q),
+            "remotes" => repo.remote_info(),
+            "access" => repo.access(q),
+            "accountApi" => repo.account_api(q),
             "prepare" => {
                 self.pending = None;
+                accounts::reject_secrets(q)?;
                 let mut repo = repo;
                 if q.action == "init" {
                     let directory = PathBuf::from(&q.name);
@@ -248,6 +256,8 @@ impl Desktop {
                         commands.insert(0, terminal::commands(q)?.remove(0));
                     }
                     commands
+                } else if q.action == "connection" {
+                    repo.connection(q)?
                 } else if q.action == "tool" {
                     repo.tool(q)?
                 } else {
@@ -311,6 +321,13 @@ async fn repository(
         let mut app = session.lock().unwrap_or_else(|e| e.into_inner());
         match app.handle(&payload) {
             Ok(value) => json!({"data":value}),
+            Err(e)
+                if matches!(payload.op.as_str(), "accountApi" | "accounts" | "remotes")
+                    || payload.action == "connection"
+                    || accounts::reject_secrets(&payload).is_err() =>
+            {
+                json!({"error":e.message})
+            }
             Err(e) => error::response(e, &payload, &app.data),
         }
     })

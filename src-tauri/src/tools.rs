@@ -13,6 +13,25 @@ impl Repo {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
         match q.tool.as_str() {
+            "editRemote" | "removeRemote" => {
+                if q.remote.starts_with('-')
+                    || !self.run(&["remote"])?.lines().any(|r| r == q.remote)
+                {
+                    return Err("远程仓库不存在。".into());
+                }
+                for field in ["url", "pushurl"] {
+                    hash.update(
+                        self.run(&[
+                            "config",
+                            "--local",
+                            "--get-all",
+                            &format!("remote.{}.{field}", q.remote),
+                        ])
+                        .unwrap_or_default(),
+                    );
+                    hash.update([0]);
+                }
+            }
             "deleteRemote" | "deleteRemoteTag" | "pushTag" => {
                 hash.update(self.run(&["remote", "get-url", "--push", "--all", &q.remote])?)
             }

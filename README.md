@@ -8,7 +8,7 @@
 
 ## 开始使用
 
-GitLoom 0.6.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows ConPTY，请使用 Windows 10 1809 或更新版本的 x64 系统。将 `GitLoom.exe` 放到可写文件夹后双击即可运行。无需 Node.js、浏览器窗口或本地服务器。首次运行会在 EXE 旁创建 `Data`，其中包含 WebView2 配置、日志和练习仓库。缺少 WebView2 时按提示安装 [Microsoft Edge WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
+GitLoom 0.7.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows ConPTY，请使用 Windows 10 1809 或更新版本的 x64 系统。将 `GitLoom.exe` 放到可写文件夹后双击即可运行。无需 Node.js、浏览器窗口或本地服务器。首次运行会在 EXE 旁创建 `Data`，其中包含 WebView2 配置、日志和练习仓库。缺少 WebView2 时按提示安装 [Microsoft Edge WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 从 0.3.3 升级时，退出旧版，保留旧目录备份。将旧版 Data 中的 `git-path.txt`、`practice.json`、对应的 `practice-*` 目录和 `Logs` 一起迁移到新版 Data。旧版浏览器缓存无需迁移，主题和最近打开的路径需要重新设置。
 
@@ -20,6 +20,14 @@ GitLoom 0.6.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows Co
 4. 从「提交历史」选择记录，可查看文件差异、切换并排视图或复制哈希。搜索只匹配已加载的提交，初始 150 条，可逐步加载至 3000 条。
 5. 本地分支旁的加号用于新建分支。切换分支前需提交或贮藏未完成的改动。在贮藏区选中记录或右键打开操作菜单。编辑器修改文件后点击右上角刷新。
 6. 在「本地分支」点击非当前分支，选择「删除本地分支」。默认使用普通删除。确需跳过合并检查时，选择「强制删除」，核对未合入的提交数并输入 7 位哈希。删除不会影响远程分支，但没有其他引用的提交可能丢失。
+
+### 账号与认证
+
+1. 点击左下角「账号与认证」。「署名」设置当前仓库或全局的姓名和邮箱，与登录账号无关。未登录也可使用本地 Git。
+2. 在「连接」检查 Git Credential Manager（GCM）。GitHub HTTPS 用户在「GitHub」中选择浏览器或设备码登录，也可输入个人访问令牌。Enterprise 用户先切换至可信主机。授权交给系统凭据管理器，切勿把令牌放进地址或终端。注销会影响本机其他仓库。
+3. 点击左上角仓库名，选择「克隆仓库」，填写地址和新目录或空目录，选择 HTTPS 账号。预览并执行后可查看进度、停止或重试；成功后自动打开。已有仓库可在「连接」绑定账号，仓库配置优先于全局默认。推送前核对目标和账号。
+4. 「GitHub」可验证 API 授权、仓库权限和当前分支保护。允许推送不代表能直接更新受保护分支。「连接」可检查远程读取权限、SSH 公钥和 Agent；SSH 使用系统密钥和已信任的主机，不依赖 HTTPS 账号。
+5. 在「远程」添加、测试、修改或移除远程。推送地址留空即沿用抓取地址。自建 Git 可使用 HTTPS 或 SSH，GitHub API 检查仅适用于 GitHub 和兼容的 Enterprise 服务。
 
 ### 右键菜单与提交恢复
 
@@ -94,8 +102,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --release --locked
 ```
 
 - 脚本使用 Cargo 直接编译，并用系统的 `tar.exe` 打包。无需 npm、Tauri CLI 或额外的前端构建步骤。
-- `-SideBySide` 保留旧版，输出到 `dist\0.6.0\GitLoom\GitLoom.exe`；不带参数时输出到 `dist\GitLoom\GitLoom.exe`。构建前请退出目标目录中的程序。
-- 发布包为 `dist\GitLoom-0.6.0-win-x64-portable.zip`，仅含 EXE、说明和许可文件，不包含 Data。传入 `-SkipZip` 可跳过压缩。
+- `-SideBySide` 保留旧版，输出到 `dist\0.7.0\GitLoom\GitLoom.exe`；不带参数时输出到 `dist\GitLoom\GitLoom.exe`。构建前请退出目标目录中的程序。
+- 发布包为 `dist\GitLoom-0.7.0-win-x64-portable.zip`，仅含 EXE、说明和许可文件，不包含 Data。传入 `-SkipZip` 可跳过压缩。
 - 开发调试可执行 `cargo run --manifest-path src-tauri/Cargo.toml --locked`。测试使用临时仓库和本地裸仓库，不会对外推送。
 
 桌面入口和 IPC 位于 `src-tauri/src/main.rs`，仓库操作位于 `process.rs`、`repo.rs`，命令预览和伪终端在 `terminal.rs`，错误诊断在 `error.rs`。Tauri 将 `public/` 资源编入 EXE，其中 `guide.js` 和 `terminal.js` 分别负责教程和终端界面。运行时使用系统提供的 WebView2 和 Git，不内置这两个程序。

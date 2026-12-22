@@ -53,6 +53,10 @@ pub fn commands(q: &Request) -> Result<Commands> {
         }
         "unstage" | "unstageGroup" => vec![vec![literal, "restore", "--staged", "--", name]],
         "commit" => vec![vec!["commit", "-m", msg]],
+        "identity" if q.mode == "global" => vec![
+            vec!["config", "--global", "user.name", name.trim()],
+            vec!["config", "--global", "user.email", q.email.trim()],
+        ],
         "identity" => vec![
             vec!["config", "--local", "user.name", name.trim()],
             vec!["config", "--local", "user.email", q.email.trim()],
@@ -164,6 +168,11 @@ impl Plan {
             }
         } else {
             self.repo.validate(&self.request)?;
+            if self.request.action == "connection"
+                && self.repo.connection(&self.request)? != self.commands
+            {
+                return Err("连接设置已变化，请重新确认。".into());
+            }
             if self.request.action == "tool" && self.repo.tool(&self.request)? != self.commands {
                 return Err("操作目标发生变化，请重新预览。".into());
             }
@@ -179,7 +188,9 @@ impl Plan {
         };
         let (input, control) = mpsc::channel();
         let (output, events) = mpsc::sync_channel(64);
-        let manual = self.request.action == "manual";
+        let manual = self.request.action == "manual"
+            || (self.request.action == "connection"
+                && matches!(self.request.tool.as_str(), "login" | "logout"));
         let verb = self
             .commands
             .first()
