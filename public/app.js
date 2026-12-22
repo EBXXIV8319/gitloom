@@ -3,6 +3,7 @@ import {createGuide} from './guide.js'
 import {createBranches} from './branches.js'
 import {createActions} from './actions.js'
 import {createAccounts} from './accounts.js'
+import {createIntegration} from './integration.js'
 
 const $ = s => document.querySelector(s)
 const app = $('#app'), modal = $('#modal')
@@ -233,7 +234,7 @@ function fileRow(f, stagedFile=false, depth=0) {
   const active=f.name===state.file&&(!work||stagedFile===state.staged)
   return `<div class="file ${active?'picked':''}" style="--depth:${Math.min(depth,8)}" data-name="${esc(f.name)}" data-staged="${stagedFile}">
     <button title="${esc(f.name)}" data-act="file">${ico('file-code-2',16)}<span>${esc(work?f.name.split('/').pop():f.name)}</span><b class="s${status}">${status}</b></button>
-    ${work&&f.conflict?button('editConflict','file-text','使用记事本编辑')+button('resolve','check','标记已解决'):
+    ${work&&f.conflict?button('mergeEditor','git-merge','打开合并编辑器')+button('resolve','check','标记已解决'):
       work?button(stagedFile?'unstage':'stage',stagedFile?'minus':'plus',stagedFile?'取消暂存':'加入本次提交'):''}</div>`
 }
 function fileList() {
@@ -332,7 +333,7 @@ function showDiff() {
   actions.resetLines()
   if(state.view==='work'&&conflicts().some(f=>f.name===state.file)){
     $('#diff').innerHTML=`<div class="diffbar conflict-bar">${ico('circle-alert',16)}<strong title="${esc(state.file)}">${esc(state.file)}</strong><div class="spacer"></div>
-      ${button('editConflict','file-text','使用记事本编辑','','编辑')}${button('resolve','check','标记已解决','primary','标记已解决')}</div>
+      ${button('editConflict','file-text','使用记事本编辑')}${button('resolve','check','标记已解决','','标记已解决')}${button('mergeEditor','git-merge','打开合并编辑器','primary','解决冲突')}</div>
       ${raw?`<div class="code"><pre class="conflict-code">${esc(raw)}</pre></div>`:empty('文件已删除或没有文本差异','file-text')}`
     return
   }
@@ -440,6 +441,7 @@ async function refresh() {
   if($('.working #list'))$('#list').scrollTop=fileTop
 }
 const terminal=createTerminal({api,ico,esc,context:()=>repo,complete,showLogs})
+const integration=createIntegration({api,context:()=>repo,dialog,esc,ico,button,mutate})
 const accounts=createAccounts({api,context:()=>repo,git:()=>gitInfo,ico,esc,button,dialog,field,mutate,openDialog})
 const actions=createActions({api,context:()=>({repo,state,raw}),dialog,button,field,esc,ico,toast,mutate,selectRow})
 const branches=createBranches({context:()=>repo,button,ico,esc,dialog,field,stashMenu,api,actions})
@@ -449,6 +451,7 @@ function mutate(action,data={},message='操作完成'){
   return terminal.preview(action,data,message)
 }
 async function complete({action,data,message},ok) {
+  if(action==='tool'&&['details','compare'].includes(data.tool)&&modal.open&&$('#branch-compare'))return
   if(action==='connection'&&data.tool==='test')return
   if(action==='connection'&&data.tool==='clone'){
     if(ok)return open(data.name)
@@ -479,7 +482,7 @@ async function complete({action,data,message},ok) {
   }
   if(['apply','pop','stashBranch'].includes(action)) { reset();state.view='work' }
   if(action==='stash'||action==='clearStashes')reset()
-  if(['resolve','continueOp','abortOp'].includes(action)){reset();state.view='work'}
+  if(['resolve','resolution','continueOp','abortOp'].includes(action)){reset();state.view='work'}
   await refresh()
   if(accountPanel)await accounts.after(action,data)
   guide.completed(action,data)
@@ -529,6 +532,7 @@ async function enterGit() {
 }
 
 async function act(action,el) {
+  if(action.startsWith('team-'))return integration.run(action.slice(5),el)
   if(action.startsWith('net-'))return accounts.run(action.slice(4),el)
   if(action.startsWith('op-'))return actions.run(action.slice(3),el)
   const index=Number(el.dataset.i)
@@ -559,7 +563,9 @@ async function act(action,el) {
       return accounts.show('identity')
     }
     case 'useGit': return enterGit()
-    case 'close': modal.close();break
+    case 'close': if(integration.discard())modal.close();break
+    case 'branchCompare':return integration.compare(ref)
+    case 'mergeEditor':return integration.editor(row?.dataset.name||el.dataset.file||state.file)
     case 'sidebar': app.classList.toggle(innerWidth<=900?'drawer':'collapse');break
     case 'theme':
       theme=theme==='light'?'dark':'light'
@@ -789,6 +795,7 @@ document.addEventListener('input',e=>{
   if(e.target.id==='draft')draft=e.target.value
 })
 document.addEventListener('change',e=>{
+  if(e.target.id==='compare-target')run(()=>integration.compare(repo.refs.find(r=>r.ref===e.target.value)))
   if(e.target.id==='log-index')showLogs(records,Number(e.target.value))
   if(e.target.id==='filter')run(async()=>{
     reset();state.filter=e.target.value;await refresh()

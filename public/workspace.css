@@ -95,6 +95,37 @@ main:has(#coach:empty) { grid-template-rows:66px minmax(0,1fr) }
 .op-panel .danger,.unmerged,.conflict-bar>.icon { color:var(--red) }
 .conflict-bar button { flex:none; font-size:13px; padding:0 8px }
 .conflict-code { white-space:pre; font:13px/1.75 Consolas,"Microsoft YaHei UI",monospace; padding:0 15px }
+#modal:has(.integration) { width:min(1200px,95vw); max-height:94dvh }
+#modal:has(#branch-compare) { width:min(900px,95vw) }
+.integration { font-size:13px }
+.integration :is(h3,.block-actions,.integration-tools,.compare-head,.compare-files>div) { display:flex; align-items:center; gap:8px }
+.integration :is(.block-actions,.integration-tools) { flex-wrap:wrap; margin-top:12px }
+.integration button { font-size:13px; padding:0 9px }
+.integration .danger,.integration .neg { color:var(--red) }
+.integration h3 { padding:9px 12px; margin:0; font-size:13px; background:var(--sub); flex-wrap:wrap }
+.integration small,.integration summary { color:var(--muted); font-weight:400; font-size:12px }
+.integration summary { cursor:pointer; padding:10px 0 }
+.integration pre { background:var(--sub); max-height:18vh; padding:10px; overflow:auto; user-select:text }
+.merge-grid,.compare-logs { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr) minmax(0,1fr); margin:12px 0 0; border:1px solid var(--line); border-radius:6px; overflow:hidden }
+.integration section+section { border-left:1px solid var(--line) }
+.integration section { min-width:0; display:flex; flex-direction:column }
+.integration section>p,.integration div>p { padding:0 12px }
+.merge-grid h3 { justify-content:space-between; color:var(--green); background:var(--highlight) }
+.merge-grid .merge-middle h3 { color:var(--ink); background:var(--sub) }
+.merge-grid section:last-child h3 { color:var(--blue); background:var(--hunk) }
+.merge-grid textarea { flex:1 0 auto; width:100%; height:clamp(165px,42dvh,550px); border:none; border-radius:0; outline-offset:-2px; padding:9px; resize:none; font:13px/21px Consolas,"Microsoft YaHei UI",monospace; color:var(--code); background:var(--surface); tab-size:4; white-space:pre; overflow:auto }
+.merge-grid textarea:read-only { background:var(--sub) }
+.compare-head select,.compare-head strong:first-child { min-width:0; flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.compare-head select { border:1px solid var(--line); border-radius:5px; padding:7px }
+.compare-head strong:last-child { color:var(--accent); margin-left:12px }
+.compare-logs { grid-template-columns:1fr 1fr; margin-bottom:12px }
+.compare-logs section>div,.compare-files { overflow:auto; max-height:22vh }
+.compare-logs button { width:100%; justify-content:flex-start; gap:10px; font-size:13px }
+.compare-logs code { color:var(--blue) }
+.compare-files>div { border-bottom:1px solid var(--line); padding:8px 12px }
+.compare-files span,.compare-logs span { flex:1; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.compare-files b { font:13px Consolas,monospace }
+.conflict-bar strong { min-width:0; text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
 .sync-preview { color:#87e4c7; overflow-wrap:anywhere; padding:8px 0; font-size:15px }
 #terminal:not([data-mode=preview]) .sync-preview { display:none }
 #terminal .term-actions span { white-space:pre-line; overflow-wrap:anywhere; min-width:0 }

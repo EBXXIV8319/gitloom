@@ -650,6 +650,153 @@ fn conflicts_require_saved_content_and_support_continue_or_abort() {
     }
 }
 
+fn diverge(r: &Repo, kind: &str) {
+    r.run(&["config", "core.autocrlf", "false"]).unwrap();
+    let file = r.root.join("a [1].txt");
+    for side in ["base", "other", "main"] {
+        if side == "other" {
+            r.run(&["switch", "-c", "other"]).unwrap();
+        }
+        if side == "main" {
+            r.run(&["switch", "main"]).unwrap();
+        }
+        match kind {
+            "delete" if side == "other" => fs::remove_file(&file).unwrap(),
+            "rename" if side != "base" => fs::rename(&file, r.root.join(side)).unwrap(),
+            "binary" => fs::write(&file, [0, 255, side.as_bytes()[0]]).unwrap(),
+            _ => fs::write(&file, format!("{side}\n")).unwrap(),
+        }
+        r.run(&["add", "."]).unwrap();
+        r.run(&["commit", "-m", side]).unwrap();
+    }
+}
+
+fn resolution(r: &Repo, name: &str, mode: &str) -> Request {
+    let mut q = action(r, "resolution", name);
+    q.mode = mode.into();
+    q.file_state = r.inspect_conflict(&q).unwrap()["state"]
+        .as_str()
+        .unwrap()
+        .into();
+    q
+}
+
+#[test]
+fn compare_and_verify_diverged_tips() {
+    let (_base, r) = setup();
+    diverge(&r, "text");
+    let mut q = action(&r, "tool", "");
+    q.id = r.run(&["rev-parse", "other"]).unwrap().trim().into();
+    q.upstream = "refs/heads/other".into();
+    q.tool = "merge".into();
+    let info = r.comparison(&q).unwrap();
+    assert_eq!(info["ahead"], 1);
+    assert_eq!(info["behind"], 1);
+    assert_eq!(info["local"][0]["title"], "main");
+    assert_eq!(info["incoming"][0]["title"], "other");
+    assert_eq!(
+        info["files"][0],
+        json!({"path":"a [1].txt","added":1,"removed":1})
+    );
+    assert!(r.tool(&q).is_ok());
+    r.run(&["branch", "-f", "other", "main"]).unwrap();
+    assert!(r.comparison(&q).is_err());
+    assert!(r.tool(&q).is_err());
+}
+
+#[test]
+fn conflict_editor_preserves_bytes_and_rejects_stale_work() {
+    let (_base, r) = setup();
+    diverge(&r, "text");
+    assert!(r.run(&["merge", "other"]).is_err());
+    let mut q = resolution(&r, "a [1].txt", "edit");
+    let v = r.conflict_view(&q).unwrap();
+    assert_eq!(v["stages"]["1"]["text"], "base\n");
+    assert_eq!(v["stages"]["2"]["text"], "main\n");
+    assert_eq!(v["stages"]["3"]["text"], "other\n");
+    q.text = v["work"].as_str().unwrap().into();
+    assert!(r.validate(&q).is_err());
+    q.text = "合并\r\n无尾换行".into();
+    r.validate(&q).unwrap();
+    let path = r.root.join(&q.name);
+    fs::write(&path, "external").unwrap();
+    assert!(r.validate(&q).is_err());
+    assert!(r.write_resolution(&q).is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "external");
+    q.file_state = r.inspect_conflict(&q).unwrap()["state"]
+        .as_str()
+        .unwrap()
+        .into();
+    r.validate(&q).unwrap();
+    r.write_resolution(&q).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), q.text);
+}
+
+#[test]
+fn binary_and_modify_delete_conflicts() {
+    for kind in ["binary", "delete"] {
+        let (_base, r) = setup();
+        diverge(&r, kind);
+        assert!(r.run(&["merge", "other"]).is_err());
+        let mut q = resolution(&r, "a [1].txt", "theirs");
+        if kind == "binary" {
+            assert_eq!(r.conflict_view(&q).unwrap()["binary"], true);
+            q.mode = "edit".into();
+            assert!(r.validate(&q).is_err());
+            q.mode = "theirs".into();
+            r.change(&q).unwrap();
+            assert_eq!(fs::read(r.root.join(&q.name)).unwrap(), [0, 255, b'o']);
+        } else {
+            assert!(r.validate(&q).is_err());
+            q.mode = "delete".into();
+            r.change(&q).unwrap();
+            assert!(!r.root.join(&q.name).exists());
+        }
+        assert!(r.run(&["ls-files", "-u"]).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn rename_conflict_only_changes_selected_path() {
+    let (_base, r) = setup();
+    diverge(&r, "rename");
+    assert!(r.run(&["merge", "other"]).is_err());
+    let mut q = resolution(&r, "main", "ours");
+    q.op = "conflictView".into();
+    assert_eq!(
+        r.conflict_view(&q).unwrap()["renames"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    r.change(&q).unwrap();
+    assert!(r.root.join("other").is_file());
+    for path in ["a [1].txt", "other"] {
+        r.change(&resolution(&r, path, "delete")).unwrap();
+    }
+    assert_eq!(fs::read_to_string(r.root.join("main")).unwrap(), "base\n");
+    assert!(r.run(&["ls-files", "-u"]).unwrap().is_empty());
+}
+
+#[test]
+fn configured_external_merge_tool() {
+    let (_base, r) = setup();
+    diverge(&r, "text");
+    assert!(r.run(&["merge", "other"]).is_err());
+    for (key, value) in [
+        ("merge.tool", "testtool"),
+        ("mergetool.testtool.cmd", "cat \"$REMOTE\" > \"$MERGED\""),
+        ("mergetool.testtool.trustExitCode", "true"),
+    ] {
+        r.run(&["config", key, value]).unwrap();
+    }
+    let q = resolution(&r, "a [1].txt", "external");
+    r.change(&q).unwrap();
+    assert_eq!(fs::read_to_string(r.root.join(&q.name)).unwrap(), "other\n");
+    assert!(r.run(&["ls-files", "-u"]).unwrap().is_empty());
+}
+
 #[test]
 fn line_patch_roundtrip() {
     let (_base, r) = setup();

@@ -112,6 +112,26 @@ pub fn commands(q: &Request) -> Result<Commands> {
         "push" if q.track => vec![vec!["push", "-u", &q.remote, &dest]],
         "push" => vec![vec!["push", &q.remote, &dest]],
         "resolve" => vec![vec![literal, "add", "-A", "--", name]],
+        "resolution" => match q.mode.as_str() {
+            "edit" => vec![vec![literal, "add", "--", name]],
+            "ours" | "theirs" => vec![
+                vec![
+                    literal,
+                    "checkout",
+                    if q.mode == "ours" {
+                        "--ours"
+                    } else {
+                        "--theirs"
+                    },
+                    "--",
+                    name,
+                ],
+                vec![literal, "add", "--", name],
+            ],
+            "delete" => vec![vec![literal, "rm", "-f", "--", name]],
+            "external" => vec![vec![literal, "mergetool", "--no-prompt", "--", name]],
+            _ => return Err("未知的冲突处理方式。".into()),
+        },
         "continueOp" | "abortOp" => {
             if !matches!(
                 q.operation.as_str(),
@@ -187,6 +207,9 @@ impl Plan {
             None
         };
         let (input, control) = mpsc::channel();
+        if self.request.action == "resolution" && self.request.mode == "edit" {
+            self.repo.write_resolution(&self.request)?;
+        }
         let (output, events) = mpsc::sync_channel(64);
         let manual = self.request.action == "manual"
             || (self.request.action == "connection"

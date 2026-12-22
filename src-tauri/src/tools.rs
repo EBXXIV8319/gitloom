@@ -243,6 +243,9 @@ impl Repo {
             check(valid_id(id), "请选择有效的提交。")?;
             self.run(&["cat-file", "-e", &format!("{id}^{{commit}}")])?;
         }
+        if matches!(t, "merge" | "rebase" | "squash") && !q.upstream.is_empty() {
+            self.check_tip(&q.upstream, id)?;
+        }
         if matches!(
             t,
             "cherry" | "revert" | "merge" | "squash" | "rebase" | "detach" | "branchAt"

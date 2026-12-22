@@ -16,7 +16,8 @@ export function createActions({api,context,dialog,button,field,esc,ico,toast,mut
     if(row.matches('.ref')){
       const ref=repo.refs[row.dataset.i]
       picked={id:ref.id,name:ref.name,ref}
-      const compare=item('compareHead','columns-2','与当前提交比较')
+      const compare=ref.kind==='tags'?item('compareHead','columns-2','与当前提交比较'):
+        button('branchCompare','columns-2','分支比较','option','分支比较…').replace('<button','<button data-i="'+row.dataset.i+'"')
       const create=item('branchAt','git-fork','从此处新建分支…')
       if(ref.kind==='tags')return heading('tag',ref.name)+compare+item('compare','columns-2','选择版本比较…')+create+
         item('tag','tag','新建标签…')+item('pushTag','arrow-up','推送标签…')+item('archive','archive','导出源码 ZIP…')+
@@ -44,6 +45,7 @@ export function createActions({api,context,dialog,button,field,esc,ico,toast,mut
       picked={name,staged,folder}
       const mod=work&&!conflict
       return heading(folder?'folder':'file-text',name)+
+        (work&&conflict&&!folder?button('mergeEditor','git-merge','解决冲突','option','解决冲突…').replace('<button','<button data-file="'+esc(name)+'"')+sep:'')+
         (mod?item('stageFile',staged?'minus':'plus',staged?'取消暂存':'暂存')+item('stashPath','archive','贮藏此路径…')+sep:'')+
         item('edit','folder-open',folder?'打开文件夹':'用记事本打开')+item('code','code-xml','使用 VS Code 打开')+item('reveal','folder','在资源管理器中定位')+
         copy('relative','复制相对路径')+copy('absolute','复制绝对路径')+sep+item('fileLog','history','查看路径历史')+
@@ -149,7 +151,7 @@ export function createActions({api,context,dialog,button,field,esc,ico,toast,mut
       }
       case 'detach':case 'merge':case 'squash':case 'rebase':case 'cherry':case 'revert':{
         const title={detach:'分离检出',merge:'合并到当前分支',squash:'压缩合并到暂存区',rebase:'将当前分支变基到目标',cherry:'拣选到当前分支',revert:'创建反向提交'}[key]
-        return form(title,'<p>目标：'+esc(name||short)+' · '+short+'</p><p>当前分支：'+esc(repo.branch)+'</p>'+(parents?.length>1?'<p>合并提交以第一父提交为基准。</p>':'')+(key==='rebase'?'<p class="warning">变基可能改写提交历史。</p>':''),()=>execute(key,{id}))
+        return form(title,'<p>目标：'+esc(name||short)+' · '+short+'</p><p>当前分支：'+esc(repo.branch)+'</p>'+(parents?.length>1?'<p>合并提交以第一父提交为基准。</p>':'')+(key==='rebase'?'<p class="warning">变基可能改写提交历史。</p>':''),()=>execute(key,{id,upstream:ref?.ref||'',syncHint:title+' · '+(name||short)}))
       }
       case 'log':{
         const rows=await inspect('reflog')

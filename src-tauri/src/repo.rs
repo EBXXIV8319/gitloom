@@ -49,7 +49,7 @@ impl Repo {
             Sha256::digest(self.run(&["ls-files", "--stage", "-z"])?)
         ))
     }
-    fn head(&self) -> Result<(String, String)> {
+    pub(crate) fn head(&self) -> Result<(String, String)> {
         let branch = self.run(&["symbolic-ref", "-q", "HEAD"]).or_else(|e| {
             if e.code == 1 {
                 Ok(String::new())
@@ -419,12 +419,14 @@ impl Repo {
         let name = q.name.as_str();
         let msg = q.message.trim();
         match action {
-            "resolve" | "continueOp" | "abortOp" => {
+            "resolution" | "resolve" | "continueOp" | "abortOp" => {
                 check(
                     q.operation == self.operation()? && q.index == self.index()?,
                     "操作或暂存区已变化，请刷新后重新确认。",
                 )?;
-                if action == "resolve" {
+                if action == "resolution" {
+                    self.check_resolution(q)?;
+                } else if action == "resolve" {
                     let state = self.inspect_conflict(q)?;
                     check(
                         state["markers"] == false,

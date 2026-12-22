@@ -27,7 +27,11 @@ fn read_pipe(pipe: impl Read) -> io::Result<Vec<u8>> {
     Ok(buf)
 }
 
-fn output(mut cmd: Command, verb: &str, timeout: u64) -> Result<String> {
+fn output(cmd: Command, verb: &str, timeout: u64) -> Result<String> {
+    Ok(String::from_utf8_lossy(&output_bytes(cmd, verb, timeout)?).into_owned())
+}
+
+fn output_bytes(mut cmd: Command, verb: &str, timeout: u64) -> Result<Vec<u8>> {
     let mut child = cmd
         .creation_flags(NO_WINDOW)
         .stdin(Stdio::null())
@@ -58,7 +62,7 @@ fn output(mut cmd: Command, verb: &str, timeout: u64) -> Result<String> {
         };
         return Err(Error::git(verb, status.code().unwrap_or(-1), msg));
     }
-    Ok(String::from_utf8_lossy(&stdout).into_owned())
+    Ok(stdout)
 }
 
 pub fn probe(file: PathBuf) -> Option<Installation> {
@@ -119,6 +123,12 @@ pub struct Repo {
 }
 
 impl Repo {
+    pub fn blob(&self, id: &str) -> Result<Vec<u8>> {
+        let mut cmd = Command::new(&self.exe);
+        cmd.current_dir(&self.root).args(["cat-file", "blob", id]);
+        output_bytes(cmd, "cat-file", 30)
+    }
+
     pub fn open(exe: &Path, path: &Path, init: bool) -> Result<Self> {
         if !path.is_absolute() || !path.is_dir() {
             return Err("请选择已存在的文件夹，或输入完整路径。".into());

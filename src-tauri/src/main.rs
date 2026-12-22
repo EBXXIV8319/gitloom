@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod accounts;
+mod comparison;
 mod conflict;
 mod error;
 mod fetch;
@@ -300,6 +301,8 @@ impl Desktop {
             "inspect" => repo.inspect(q),
             "editConflict" => repo.edit_conflict(q),
             "inspectConflict" => repo.inspect_conflict(q),
+            "conflictView" => repo.conflict_view(q),
+            "comparison" => repo.comparison(q),
             "files" => repo.files(&q.id),
             "diff" => repo.diff(q).map(Value::String),
             "change" if q.action == "previewDelete" => repo.validate(q),
