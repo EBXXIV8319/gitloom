@@ -6,6 +6,7 @@ mod comparison;
 mod conflict;
 mod error;
 mod fetch;
+mod journal;
 mod patch;
 mod practice;
 mod process;
@@ -62,6 +63,7 @@ struct Request {
     track: bool,
     upstream: String,
     prune: bool,
+    checkpoint: bool,
     confirmation: String,
     text: String,
     ticket: u64,
@@ -79,6 +81,7 @@ struct Desktop {
     serial: u64,
     pending: Option<terminal::Plan>,
     running: Option<terminal::Running>,
+    entry: Option<journal::Entry>,
 }
 
 fn open_folder(path: impl AsRef<std::ffi::OsStr>) -> Result<()> {
@@ -136,7 +139,15 @@ impl Desktop {
             return Ok(json!({"bytes":bytes}));
         };
         let done = self.running.take().unwrap();
-        let code = result?;
+        let code = match result {
+            Ok(code) => code,
+            Err(e) => {
+                if let Some(entry) = self.entry.take() {
+                    entry.finish(&self.data, "failed", None, &Value::Null);
+                }
+                return Err(e);
+            }
+        };
         let diagnostic = if code != 0 && code != 130 && !done.manual {
             let context = Request {
                 action: done.action.clone(),
@@ -147,7 +158,18 @@ impl Desktop {
             Value::Null
         };
         let changes = done.fetch.map(|snapshot| snapshot.changes().ok());
-        Ok(json!({"bytes":bytes,"code":code,"diagnostic":diagnostic,"changes":changes}))
+        let status = match code {
+            0 => "success",
+            130 => "stopped",
+            _ => "failed",
+        };
+        let saved = self
+            .entry
+            .take()
+            .is_some_and(|e| e.finish(&self.data, status, Some(code), &diagnostic));
+        Ok(
+            json!({"bytes":bytes,"code":code,"diagnostic":diagnostic,"changes":changes,"saved":saved}),
+        )
     }
 
     fn handle(&mut self, q: &Request) -> Result<Value> {
@@ -257,6 +279,9 @@ impl Desktop {
             root: q.cwd.clone(),
         };
         match q.op.as_str() {
+            "journal" => Ok(
+                json!({"key":journal::key(&repo),"rows":journal::list(&self.data),"points":repo.points()?,"logs":error::list(&self.data)}),
+            ),
             "accounts" => repo.accounts(q),
             "collaboration" => repo.collaboration(q),
             "pulls" => repo.pulls(q),
@@ -303,6 +328,7 @@ impl Desktop {
                     terminal::commands(q)?
                 };
                 let plan = terminal::Plan {
+                    point: journal::point(&repo, q, &commands)?,
                     guard: repo.guard(q)?,
                     patch,
                     stale,
@@ -322,12 +348,26 @@ impl Desktop {
                 Ok(Value::Null)
             }
             "execute" => {
-                let plan = self
+                let mut plan = self
                     .pending
                     .take()
                     .filter(|p| p.ticket == q.ticket && p.repo.exe == *exe)
                     .ok_or("预览已过期，请重新确认命令。")?;
-                self.running = Some(plan.start(terminal::size(q))?);
+                if !q.checkpoint {
+                    plan.point = None;
+                }
+                let entry = journal::Entry::start(&plan);
+                let _ = entry.save(&self.data);
+                match plan.start(terminal::size(q)) {
+                    Ok(running) => {
+                        self.running = Some(running);
+                        self.entry = Some(entry);
+                    }
+                    Err(e) => {
+                        entry.finish(&self.data, "blocked", None, &Value::Null);
+                        return Err(e);
+                    }
+                }
                 Ok(Value::Null)
             }
             "catalog" => {

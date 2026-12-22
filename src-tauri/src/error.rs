@@ -77,7 +77,7 @@ fn operation(op: &str) -> &'static str {
     }
 }
 
-fn redact(mut text: String) -> String {
+pub(crate) fn redact(mut text: String) -> String {
     for (pattern, replace) in [
         (r"\x1b\[[0-9;]*m", ""),
         (

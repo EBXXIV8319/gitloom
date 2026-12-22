@@ -5,6 +5,7 @@ import {createActions} from './actions.js'
 import {createAccounts} from './accounts.js'
 import {createIntegration} from './integration.js'
 import {createCollaboration} from './collaboration.js'
+import {createJournal} from './journal.js'
 
 const $ = s => document.querySelector(s)
 const app = $('#app'), modal = $('#modal')
@@ -126,7 +127,7 @@ function sidebar() {
     ${group('heads','本地分支','git-branch')}${group('remotes','远程分支','cloud')}${group('tags','标签','tag')}</nav>
     ${button('co-prs','git-pull-request','仓库协作','co-launch','仓库协作')}
     <div class="scenery"></div>
-    <div class="tools">${button('identity','settings','账号与认证 · 仓库设置','settings','账号与认证')}${button('logs','file-text','错误日志','','日志')}</div>`
+    <div class="tools">${button('identity','settings','账号与认证 · 仓库设置','settings','账号与认证')}${button('logs','history','操作历史与恢复','','历史')}</div>`
 }
 function toolbar() {
   const sync=(action,icon,title,desc,count=0)=>button(action,icon,title+' · '+desc,action==='push'?'push':'',`<span>${title}${count?' '+count:''}</span>`)
@@ -460,6 +461,7 @@ async function refresh() {
   if($('.working #list'))$('#list').scrollTop=fileTop
 }
 const terminal=createTerminal({api,ico,esc,context:()=>repo,complete,showLogs})
+const journal=createJournal({api,esc,dialog,field,button,showLogs,mutate})
 const collaboration=createCollaboration({api,context:()=>repo,dialog,esc,button,field,mutate,open})
 const integration=createIntegration({api,context:()=>repo,dialog,esc,ico,button,mutate,collaboration})
 const accounts=createAccounts({api,context:()=>repo,git:()=>gitInfo,ico,esc,button,dialog,field,mutate,openDialog})
@@ -555,6 +557,8 @@ async function enterGit() {
 }
 
 async function act(action,el) {
+  if(action==='jr-reflog')return actions.run('log',el)
+  if(action.startsWith('jr-'))return journal.run(action.slice(3),el)
   if(action==='co-login')return accounts.show('github')
   if(action==='co-manage')return accounts.show('remotes')
   if(action.startsWith('co-'))return collaboration.run(action.slice(3),el)
@@ -570,7 +574,7 @@ async function act(action,el) {
   switch(action) {
     case 'terminal':return terminal.manual()
     case 'lessons':return guide.menu()
-    case 'logs':return showLogs(await api('logs'))
+    case 'logs':return journal.show()
     case 'closeLog':return diagnostic.close()
     case 'copyLog':
       await api('copyLog',{text:report})

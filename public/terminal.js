@@ -1,3 +1,5 @@
+import {impactHTML} from './impact.js'
+
 const descriptions = {
   status:'检查状态', diff:'比较文件', log:'浏览历史', show:'查看提交', blame:'逐行追溯',
   reflog:'查找丢失的提交', bisect:'二分查找', grep:'搜索内容', shortlog:'提交统计',
@@ -108,6 +110,11 @@ export function createTerminal({api,ico,esc,context,complete,showLogs}) {
       find('#pty').insertAdjacentHTML('beforebegin','<div class="prune-list"><strong>'+title+'</strong>'+
         names.map(name=>'<div>'+ico('git-branch',15)+'<code>'+esc(name)+'</code></div>').join('')+'</div>')
     }
+    find('.term-content').insertAdjacentHTML('afterend',impactHTML(plan,action,data,ctx,esc))
+    if(plan.point){
+      find('.pending-lines').insertAdjacentHTML('afterbegin','<div id="point-command"><b>$</b><pre>'+esc(plan.point.command)+'</pre></div>')
+      find('#makePoint').onchange=e=>{find('#point-command').hidden=!e.target.checked}
+    }
     state('preview','待执行','<span class="'+(risk?'term-warn':'')+'">'+esc(data.syncHint||(destructive?'此操作可能删除改动或改变历史，请核对目标。':note))+'</span><div class="spacer"></div>'+
       (action==='manual'?button('edit','chevron-left','编辑'):'')+button('close','x','取消')+button('execute','play','执行','primary'))
     find('.term-actions [data-cmd=close]').focus()
@@ -133,7 +140,7 @@ export function createTerminal({api,ico,esc,context,complete,showLogs}) {
       if(mode==='running'){fit.fit();send('resize',dimensions())}
     })
     observer.observe(find('#pty'))
-    await call('execute',dimensions())
+    await call('execute',{...dimensions(),checkpoint:!!find('#makePoint')?.checked})
     state('running','运行中','<div class="spacer"></div>'+button('stop','square','停止','danger'))
     term.focus()
     for(;;){
@@ -142,6 +149,7 @@ export function createTerminal({api,ico,esc,context,complete,showLogs}) {
       if(result.code!==undefined){
         const ok=result.code===0
         diagnostic=result.diagnostic
+        if(!result.saved)outputError(Error('无法保存操作历史，请检查 Data/Logs 写入权限。'))
         term.options.disableStdin=true
         try{await complete(job,ok)}catch(e){outputError(e)}
         const counts=result.changes

@@ -34,7 +34,42 @@ main:has(#coach:empty) { grid-template-rows:66px minmax(0,1fr) }
 .term-location b { color:var(--accent); font-weight:500; max-width:42% }
 .term-content { display:flex; flex-direction:column; min-height:0 }
 #terminal:not([data-mode=edit]) .term-content { background:#151b21; color:#eef5f5; height:min(430px,55vh); padding:14px 17px }
-#terminal[data-mode=preview] .term-content { height:auto; min-height:145px }
+#terminal[data-mode=preview] .term-content { height:auto; min-height:76px }
+#terminal:not([data-mode=preview]) .impact,#point-command[hidden] { display:none }
+.impact { padding:14px 22px; font-size:13px; line-height:1.55 }
+.impact-title,.meaning>div,.point-toggle,.jr-filter { display:flex; align-items:center; gap:9px; flex-wrap:wrap }
+.impact-title b { padding:1px 8px; border-radius:4px; font-size:12px }
+.level-1 { background:var(--added); color:var(--green) }
+.level-2 { background:var(--hunk); color:var(--blue) }
+.level-3 { background:var(--removed); color:var(--red) }
+.impact dl { display:grid; grid-template-columns:repeat(auto-fit,minmax(128px,1fr)); gap:12px; margin:10px 0 }
+.impact dt,.meaning,.jr-event time { color:var(--muted) }
+.impact dd { margin:2px 0; overflow-wrap:anywhere; font-weight:500 }
+.meaning { border-top:1px solid var(--line); padding-top:8px }
+.meaning>div { gap:5px 16px }
+.meaning span { overflow-wrap:anywhere }
+.meaning code { color:var(--ink); margin-right:6px; background:var(--rail); padding:2px 4px }
+.point-toggle { margin-top:12px; cursor:pointer }
+.impact p { color:var(--red); margin:6px 0 0 }
+#modal:has(#journal) { width:min(850px,94vw); max-height:92vh }
+#journal .auth-tabs { display:flex; flex-wrap:wrap }
+#journal .auth-tabs button { flex:auto }
+.jr-filter { margin:14px 0; font-size:13px }
+.jr-filter input:not([type=checkbox]),.jr-filter select { padding:8px 10px; border:1px solid var(--line); border-radius:6px }
+#jr-query { flex:1; min-width:130px }
+#jr-list { max-height:54vh; min-height:120px; overflow:auto; font-size:13px }
+#jr-list section,.jr-event { border-bottom:1px solid var(--line) }
+#jr-list section { padding:12px; overflow-wrap:anywhere }
+.jr-event summary { cursor:pointer; display:grid; align-items:center; grid-template-columns:156px minmax(0,1fr) 66px; gap:10px; padding:12px 8px }
+.jr-event summary:hover,.jr-event[open] summary { background:var(--rail) }
+.jr-event summary code { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.jr-event summary b { text-align:right }
+.jr-detail { padding:2px 12px 10px; user-select:text }
+.jr-detail pre { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--ink) }
+.jr-actions { display:inline-flex; margin-right:8px }
+.jr-success { color:var(--green) }
+.jr-failed,.jr-blocked,#jr-list .danger { color:var(--red) }
+#terminal[data-mode=preview] .term-actions { position:sticky; bottom:0; background:var(--surface) }
 .pending-lines { flex:none; max-height:16vh; overflow:auto; padding-bottom:7px }
 [data-mode=preview] .pending-lines { max-height:42vh }
 .pending-lines>div { display:flex; align-items:baseline; gap:10px; margin:3px 0; font:15px/1.65 Consolas,"Microsoft YaHei UI",monospace }

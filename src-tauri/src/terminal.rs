@@ -44,6 +44,7 @@ pub fn commands(q: &Request) -> Result<Commands> {
             return Ok(vec![parts]);
         }
         "refresh" => vec![vec!["status", "--short", "--branch"]],
+        "removePoint" => vec![vec!["update-ref", "-d", name, &q.id]],
         "init" => vec![vec!["init", "-b", "main"]],
         "stage" => vec![vec![literal, "add", "--", name]],
         "stageGroup" => vec![vec![literal, "add", "-A", "--", name]],
@@ -155,6 +156,7 @@ pub fn commands(q: &Request) -> Result<Commands> {
 }
 
 pub struct Plan {
+    pub point: Option<crate::journal::Point>,
     pub guard: Option<String>,
     pub patch: Option<crate::patch::Patch>,
     pub stale: Vec<String>,
@@ -171,9 +173,13 @@ impl Plan {
             .iter()
             .map(|args| format!("git {}", shell_words::join(args)))
             .collect();
-        json!({"ticket":self.ticket,"lines":lines,"cwd":self.repo.root,"stale":self.stale,"patch":self.patch.as_ref().map(|p| &p.body)})
+        let point = self
+            .point
+            .as_ref()
+            .map(|p| json!({"id":p.id,"command":format!("git {}",shell_words::join(p.command()))}));
+        json!({"ticket":self.ticket,"lines":lines,"args":self.commands,"point":point,"cwd":self.repo.root,"stale":self.stale,"patch":self.patch.as_ref().map(|p| &p.body)})
     }
-    pub fn start(self, size: PtySize) -> Result<Running> {
+    pub fn start(mut self, size: PtySize) -> Result<Running> {
         if self.guard != self.repo.guard(&self.request)? {
             return Err("文件内容或远程地址已变化，请重新预览。".into());
         }
@@ -201,6 +207,10 @@ impl Plan {
             if self.request.action == "tool" && self.repo.tool(&self.request)? != self.commands {
                 return Err("操作目标发生变化，请重新预览。".into());
             }
+        }
+        if let Some(point) = &self.point {
+            point.verify(&self.repo)?;
+            self.commands.insert(0, point.command());
         }
         let fetch = if self.request.action == "fetch" {
             let remote = &self.request.remote;

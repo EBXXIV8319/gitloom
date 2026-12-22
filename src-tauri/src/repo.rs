@@ -419,6 +419,7 @@ impl Repo {
         let name = q.name.as_str();
         let msg = q.message.trim();
         match action {
+            "removePoint" => self.check_point(q)?,
             "resolution" | "resolve" | "continueOp" | "abortOp" => {
                 check(
                     q.operation == self.operation()? && q.index == self.index()?,

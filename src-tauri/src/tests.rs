@@ -394,6 +394,106 @@ fn manual_git_args() {
 }
 
 #[test]
+fn checkpoint_protects_deleted_tip_and_rejects_stale_or_wrong_refs() {
+    let (_base, r) = setup();
+    initial(&r);
+    r.run(&["branch", "topic"]).unwrap();
+    r.run(&["commit", "--allow-empty", "-m", "new"]).unwrap();
+    let mut q = action(&r, "forceDeleteBranch", "topic");
+    q.id = r.run(&["rev-parse", "topic"]).unwrap().trim().into();
+    let p = journal::point(&r, &q, &terminal::commands(&q).unwrap())
+        .unwrap()
+        .unwrap();
+    assert_ne!(p.id, q.head);
+    assert_eq!(p.id, q.id);
+    assert!(r.points().unwrap().is_empty());
+    p.verify(&r).unwrap();
+    let cmd = p.command();
+    let args = cmd.iter().map(String::as_str).collect::<Vec<_>>();
+    r.run(&args).unwrap();
+    assert!(r.run(&args).is_err());
+    r.run(&["branch", "-f", "topic", "main"]).unwrap();
+    assert!(p.verify(&r).is_err());
+    assert_eq!(r.points().unwrap()[0]["id"], q.id);
+    let mut remove = action(&r, "removePoint", "refs/heads/topic");
+    remove.id = q.head;
+    remove.confirmation = remove.name.clone();
+    assert!(r.validate(&remove).is_err());
+    remove.name = p.reference.clone();
+    remove.confirmation = remove.name.clone();
+    assert!(r.validate(&remove).is_err());
+    remove.id = p.id;
+    r.change(&remove).unwrap();
+    assert!(r.points().unwrap().is_empty());
+}
+
+#[test]
+fn history_never_saves_free_form_secrets() {
+    for line in [
+        "commit -m sensitive-value",
+        "config --local user.email sensitive-value",
+        "credential-manager github login --username sensitive-value",
+        "clone -- https://user:sensitive-value@host/repo folder",
+        "apply --cached sensitive-value",
+    ] {
+        let args = shell_words::split(line).unwrap();
+        for manual in [true, false] {
+            assert!(!journal::safe_command(&args, manual).contains("sensitive-value"));
+        }
+    }
+}
+
+#[test]
+fn checkpoint_collision_stops_execution_and_records_failure() {
+    let (base, r) = setup();
+    initial(&r);
+    r.run(&["commit", "--allow-empty", "-m", "latest"]).unwrap();
+    let mut d = Desktop {
+        git: Some(r.exe.clone()),
+        current: Some(r.root.clone()),
+        data: base.path().into(),
+        ..Default::default()
+    };
+    let mut q = action(&r, "manual", "");
+    q.text = "git reset --soft HEAD~1".into();
+    q.op = "prepare".into();
+    q.ticket = d.handle(&q).unwrap()["ticket"].as_u64().unwrap();
+    let point = d.pending.as_ref().unwrap().point.as_ref().unwrap();
+    r.run(&["update-ref", &point.reference, &q.head]).unwrap();
+    q.op = "execute".into();
+    q.checkpoint = true;
+    d.handle(&q).unwrap();
+    q.op = "poll".into();
+    let start = std::time::Instant::now();
+    let mut bytes = Vec::new();
+    loop {
+        let result = d.handle(&q).unwrap();
+        bytes.extend(serde_json::from_value::<Vec<u8>>(result["bytes"].clone()).unwrap());
+        if bytes.windows(4).any(|w| w == b"\x1b[6n") {
+            bytes.clear();
+            d.handle(&Request {
+                op: "input".into(),
+                text: "\x1b[1;1R".into(),
+                ticket: q.ticket,
+                ..Default::default()
+            })
+            .unwrap();
+        }
+        if !result["code"].is_null() {
+            assert_ne!(result["code"], 0);
+            break;
+        }
+        assert!(start.elapsed().as_secs() < 15);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let rows = journal::list(base.path());
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["status"], "failed");
+    assert_eq!(rows[0]["before"]["id"], q.head);
+    assert_eq!(rows[0]["after"]["id"], q.head);
+}
+
+#[test]
 fn terminal_only_executes_confirmed_plan_once() {
     let (base, r) = setup();
     initial(&r);
@@ -447,6 +547,11 @@ fn terminal_only_executes_confirmed_plan_once() {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }
     assert_eq!(r.run(&["ls-files"]).unwrap().trim(), "a b.txt");
+    let rows = journal::list(base.path());
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0]["status"], "success");
+    assert_eq!(rows[0]["key"], journal::key(&r));
+    assert_eq!(rows[0]["before"], rows[0]["after"]);
     q.op = "execute".into();
     assert!(d.handle(&q).is_err());
 }
@@ -1116,6 +1221,7 @@ fn prune_preview_and_fetch_summary() {
     let mut q = action(&r, "fetch", "");
     q.prune = true;
     let plan = terminal::Plan {
+        point: None,
         guard: None,
         patch: None,
         ticket: 1,

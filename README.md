@@ -8,7 +8,7 @@
 
 ## 开始使用
 
-GitLoom 0.9.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows ConPTY，请使用 Windows 10 1809 或更新版本的 x64 系统。将 `GitLoom.exe` 放到可写文件夹后双击即可运行。无需 Node.js、浏览器窗口或本地服务器。首次运行会在 EXE 旁创建 `Data`，其中包含 WebView2 配置、日志和练习仓库。缺少 WebView2 时按提示安装 [Microsoft Edge WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
+GitLoom 0.10.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows ConPTY，请使用 Windows 10 1809 或更新版本的 x64 系统。将 `GitLoom.exe` 放到可写文件夹后双击即可运行。无需 Node.js、浏览器窗口或本地服务器。首次运行会在 EXE 旁创建 `Data`，其中包含 WebView2 配置、日志和练习仓库。缺少 WebView2 时按提示安装 [Microsoft Edge WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 从 0.3.3 升级时，退出旧版，保留旧目录备份。将旧版 Data 中的 `git-path.txt`、`practice.json`、对应的 `practice-*` 目录和 `Logs` 一起迁移到新版 Data。旧版浏览器缓存无需迁移，主题和最近打开的路径需要重新设置。
 
@@ -94,9 +94,19 @@ GitLoom 0.9.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows Co
 
 每次输入一条以 `git` 开头的命令，按类 Unix 引号规则拆分参数，例如 `git -C 'D:/我的 项目' status`。不经过 PowerShell 或 cmd，不解析管道、重定向和命令串。可用功能取决于本机 Git、扩展、凭据和外部编辑器。手动命令不受图形按钮的快进限制和分支保护约束，别名、钩子和外部工具可能执行任意程序。只执行可信命令，不要把令牌或密码写在命令里。
 
+### 命令解释与恢复
+
+预览会逐项解释常用参数，显示对分支、工作区、暂存区、远端和上游的预计影响及风险。例如 `git switch --no-track -c feature_a origin/indoor_dev` 从指定起点创建并切换到 feature_a，不建立上游。影响是基于命令的提示，不是沙箱或模拟执行；未知别名、扩展、脚本、钩子和自定义配置可能带来额外影响。
+
+重置、变基、修改最近提交和强制删除分支等操作可在预览中勾选恢复点。执行时先创建本地 Git 引用 `refs/gitloom/recovery/…`，失败即停止。删除分支时保留的是被删分支的提交。普通分支推送不会包含这些引用，镜像推送则可能包含。恢复点不备份暂存区、未提交、未跟踪或忽略文件，也不能撤销远端写入。
+
+左下角「历史」默认展示当前仓库，可搜索或筛选结果。最近 300 次终端执行记录保存在 `Data/Logs/operations.json`，包括时间、仓库、脱敏命令、结果和执行前后分支与提交。手写命令会隐藏大部分参数，不记录交互输入、输出、补丁正文或提交说明。执行中意外关闭时，未取得退出码的记录显示为「结果未知」。自动刷新、浏览和 API 请求不计为终端执行。
+
+在「恢复点」或历史记录中创建恢复分支，检查内容后再决定是否切换。没有恢复点时也可尝试 Reflog，已经被 Git 清理的对象无法恢复。删除恢复点不删除现有分支。操作记录随便携目录保存，恢复点随本地仓库保存。
+
 ## 排查错误
 
-图形操作失败时可查看具体原因、处理建议和 Git 错误输出。左下角「日志」可查看最近 50 条错误、复制诊断或打开日志目录。文件位于程序旁的 `Data/Logs/git-errors.json`。不保存完整命令行，自动遮盖常见凭据。文件名、仓库地址和自定义钩子输出仍可能包含敏感信息，分享前请核对。手动命令的终端输出和交互输入不写入诊断日志，关闭前请查看退出码和错误信息。
+图形操作失败时可查看具体原因、处理建议和 Git 错误输出。左下角「历史 → 错误日志」可查看最近 50 条错误、复制诊断或打开日志目录。文件位于程序旁的 `Data/Logs/git-errors.json`。不保存完整命令行，自动遮盖常见凭据。文件名、仓库地址和自定义钩子输出仍可能包含敏感信息，分享前请核对。手动命令的终端输出和交互输入不写入诊断日志，关闭前请查看退出码和错误信息。
 
 ## 操作边界
 
@@ -117,8 +127,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --release --locked
 ```
 
 - 脚本使用 Cargo 直接编译，并用系统的 `tar.exe` 打包。无需 npm、Tauri CLI 或额外的前端构建步骤。
-- `-SideBySide` 保留旧版，输出到 `dist\0.9.0\GitLoom\GitLoom.exe`；不带参数时输出到 `dist\GitLoom\GitLoom.exe`。构建前请退出目标目录中的程序。
-- 发布包为 `dist\GitLoom-0.9.0-win-x64-portable.zip`，仅含 EXE、说明和许可文件，不包含 Data。传入 `-SkipZip` 可跳过压缩。
+- `-SideBySide` 保留旧版，输出到 `dist\0.10.0\GitLoom\GitLoom.exe`；不带参数时输出到 `dist\GitLoom\GitLoom.exe`。构建前请退出目标目录中的程序。
+- 发布包为 `dist\GitLoom-0.10.0-win-x64-portable.zip`，仅含 EXE、说明和许可文件，不包含 Data。传入 `-SkipZip` 可跳过压缩。
 - 开发调试可执行 `cargo run --manifest-path src-tauri/Cargo.toml --locked`。测试使用临时仓库和本地裸仓库，不会对外推送。
 
 桌面入口和 IPC 位于 `src-tauri/src/main.rs`，仓库操作位于 `process.rs`、`repo.rs`，命令预览和伪终端在 `terminal.rs`，错误诊断在 `error.rs`。Tauri 将 `public/` 资源编入 EXE，其中 `guide.js` 和 `terminal.js` 分别负责教程和终端界面。运行时使用系统提供的 WebView2 和 Git，不内置这两个程序。
