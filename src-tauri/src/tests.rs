@@ -1,6 +1,155 @@
 use super::*;
 use tempfile::TempDir;
 
+#[test]
+fn web_handler_rejects_local_paths_and_untrusted_hosts() {
+    for wrong in [
+        "file:///C:/Users/",
+        "https://github.com.example.org/a/b",
+        "https://bad@github.com/a/b",
+        "C:/Users/Documents",
+    ] {
+        assert!(open_web(wrong).is_err());
+    }
+}
+
+fn run_collab(r: &Repo, q: &Request) {
+    for line in r.collab_commands(q).unwrap() {
+        let args = line.iter().map(String::as_str).collect::<Vec<_>>();
+        r.with_env(&args, &[("GIT_ALLOW_PROTOCOL", "file")])
+            .unwrap();
+    }
+}
+
+#[test]
+fn fork_pr_metadata_and_checkout() {
+    let (base, r) = setup();
+    initial(&r);
+    let remote = base.path().join("upstream.git");
+    let path = remote.to_str().unwrap();
+    r.run(&["clone", "--bare", ".", path]).unwrap();
+    r.run(&["commit", "--allow-empty", "-m", "contribution"])
+        .unwrap();
+    let id = r.head().unwrap().1;
+    r.run(&["push", path, "HEAD:refs/pull/7/head"]).unwrap();
+    r.run(&["switch", "-c", "release", "HEAD~1"]).unwrap();
+    r.run(&["remote", "add", "origin", "git@github.com:team/product.git"])
+        .unwrap();
+    assert_eq!(r.remote_slug("origin").unwrap(), "team/product");
+    assert!(pulls::slug("https://github.com.example.com/team/product").is_none());
+    let mut q = action(&r, "collab", "pr/7");
+    q.source = "feature/review".into();
+    q.upstream = "main".into();
+    assert_eq!(
+        pulls::create_body(&q, "me/app", "team/product").unwrap()["head"],
+        "me:feature/review"
+    );
+    assert_eq!(
+        pulls::create_body(&q, "team/product", "team/product").unwrap()["head"],
+        "feature/review"
+    );
+    q.tool = "checkoutPr".into();
+    q.route = "team/product".into();
+    q.slot = Some(7);
+    q.id = id.clone();
+    let commands = r.collab_commands(&q).unwrap();
+    r.run(&["remote", "set-url", "origin", path]).unwrap();
+    assert!(r.collab_commands(&q).is_err());
+    for line in commands {
+        r.with_env(
+            &line.iter().map(String::as_str).collect::<Vec<_>>(),
+            &[("GIT_ALLOW_PROTOCOL", "file")],
+        )
+        .unwrap();
+    }
+    assert_eq!(r.head().unwrap(), ("pr/7".into(), id));
+    assert!(r.run(&["config", "--get", "branch.pr/7.remote"]).is_err());
+}
+
+#[test]
+fn recursive_submodules_are_pinned() {
+    let (base, r) = setup();
+    initial(&r);
+    for name in ["leaf", "middle"] {
+        let path = format!("../{name}");
+        r.run(&["clone", ".", &path]).unwrap();
+    }
+    r.run(&[
+        "-C",
+        "../middle",
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        base.path().join("leaf").to_str().unwrap(),
+        "nested",
+    ])
+    .unwrap();
+    r.run(&[
+        "-C",
+        "../middle",
+        "-c",
+        "user.name=Tester",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-am",
+        "leaf",
+    ])
+    .unwrap();
+    r.run(&[
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "add",
+        base.path().join("middle").to_str().unwrap(),
+        "child",
+    ])
+    .unwrap();
+    r.run(&["commit", "-am", "parent"]).unwrap();
+    r.run(&["submodule", "deinit", "--", "child"]).unwrap();
+    let mut q = action(&r, "collab", "");
+    q.tool = "modules".into();
+    assert!(r
+        .collaboration(&q)
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .starts_with('-'));
+    for tool in ["subInit", "subUpdate"] {
+        q.tool = tool.into();
+        run_collab(&r, &q);
+    }
+    q.tool = "modules".into();
+    let status = r.collaboration(&q).unwrap();
+    let lines = status.as_str().unwrap();
+    assert!(lines.contains("child/nested") && lines.lines().all(|s| s.starts_with(' ')));
+}
+
+#[test]
+fn worktree_preserves_untracked_files() {
+    let (base, r) = setup();
+    initial(&r);
+    let path = base.path().join("dev");
+    let mut q = action(&r, "collab", path.to_str().unwrap());
+    q.tool = "addTree".into();
+    q.upstream = "refs/heads/main".into();
+    q.source = "dev".into();
+    q.id = q.head.clone();
+    run_collab(&r, &q);
+    fs::write(path.join("unsaved.txt"), "user data").unwrap();
+    q.tool = "removeTree".into();
+    q.name = q.name.replace('\\', "/");
+    q.confirmation = q.name.clone();
+    assert!(r.collab_commands(&q).is_err());
+    assert_eq!(
+        fs::read_to_string(path.join("unsaved.txt")).unwrap(),
+        "user data"
+    );
+}
+
 fn setup() -> (TempDir, Repo) {
     let base = tempfile::tempdir().unwrap();
     let dir = base.path().join("测试 git");

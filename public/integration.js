@@ -18,7 +18,7 @@ export function blocks(text){
   return result
 }
 
-export function createIntegration({api,context,dialog,esc,ico,button,mutate}){
+export function createIntegration({collaboration,api,context,dialog,esc,ico,button,mutate}){
   const $=s=>document.querySelector(s)
   const btn=(key,icon,title,cls='',label=title)=>button('team-'+key,icon,title,cls,label)
   let file,view,at,items,ref,limit
@@ -137,11 +137,7 @@ export function createIntegration({api,context,dialog,esc,ico,button,mutate}){
     if(key==='more')return compare(ref,limit+200)
     if(key==='detail')return mutate('tool',{tool:'details',id:el.dataset.id},'')
     if(key==='diff')return mutate('tool',{tool:'compare',source:repo.head,id:ref.id},'')
-    if(key==='pr'){
-      const remote=ref.kind==='remotes'?repo.remotes.filter(r=>ref.name.startsWith(r+'/')).sort((a,b)=>b.length-a.length)[0]:repo.remotes.includes('origin')?'origin':repo.remotes[0]
-      const base=ref.kind==='remotes'?ref.name.slice(remote.length+1):ref.name
-      return api('inspect',{tool:'github',remote,text:'/compare/'+encodeURIComponent(base)+'...'+encodeURIComponent(repo.branch)+'?expand=1'})
-    }
+    if(key==='pr')return collaboration.show('createForm',undefined,ref)
     if(key==='merge'||key==='rebase'){
       const hint=key==='merge'?ref.name+' 合并到 '+repo.branch:repo.branch+' 变基到 '+ref.name+'，将改写当前分支历史。'
       return mutate('tool',{tool:key,id:ref.id,upstream:ref.ref,syncHint:hint},'已完成'+(key==='merge'?'合并':'变基'))

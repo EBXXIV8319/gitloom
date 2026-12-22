@@ -4,6 +4,7 @@ import {createBranches} from './branches.js'
 import {createActions} from './actions.js'
 import {createAccounts} from './accounts.js'
 import {createIntegration} from './integration.js'
+import {createCollaboration} from './collaboration.js'
 
 const $ = s => document.querySelector(s)
 const app = $('#app'), modal = $('#modal')
@@ -18,6 +19,20 @@ let split=localStorage.split==='true'
 let theme=localStorage.theme || 'light'
 document.documentElement.dataset.theme=theme
 const recent = () => JSON.parse(localStorage.recent || '[]')
+const favorites=()=>JSON.parse(localStorage.favorites||'[]')
+const tabs=[],drafts=new Map()
+function workspaceTabs(){
+  if(tabs.length<2)return ''
+  return '<div class="repo-tabs" role="tablist">'+tabs.map((dir,i)=>
+    '<div class="'+(dir===repo.cwd?'selected':'')+'"><button role="tab" aria-selected="'+(dir===repo.cwd)+'" data-act="tabRepo" data-i="'+i+'" title="'+esc(dir)+'">'+esc(dir.split(/[\\/]/).pop())+'</button>'+
+    '<button title="关闭标签页" aria-label="关闭标签页" data-act="closeRepo" data-i="'+i+'">'+ico('x',14)+'</button></div>').join('')+'</div>'
+}
+function starred(){
+  const saved=favorites()
+  const groups=[...new Set(saved.map(v=>v.group))].sort()
+  return button('favorite','tag',saved.some(v=>v.dir===repo.cwd)?'管理当前收藏':'收藏当前仓库','option',saved.some(v=>v.dir===repo.cwd)?'管理当前收藏':'收藏当前仓库')+
+    groups.map(group=>'<h3>'+esc(group)+'</h3>'+saved.map((v,i)=>v.group!==group?'':'<button type="button" class="option" data-act="starred" data-i="'+i+'">'+ico('folder-git-2')+'<span>'+esc(v.dir)+'</span></button>').join('')).join('')
+}
 const branchName = () => repo.branch || repo.head.slice(0,7) || '未创建分支'
 const entries = () => state.view==='stash' ? repo.stashes : repo.history
 const entryKey = c => c.slot===undefined?c.id:c.slot+':'+c.id
@@ -106,8 +121,10 @@ function sidebar() {
     }).join('') || '<p class="muted">暂无</p>'}</section>`
   }
   return `<div class="brand"><img src="/logo.svg" width="32">GitLoom${button('sidebar','panel-left','收起侧栏')}</div>
+    ${workspaceTabs()}
     <nav>${nav('work','layers','工作区',repo.files.length)}${nav('history','history','提交历史')}${nav('stash','archive','贮藏区',repo.stashes.length)}
     ${group('heads','本地分支','git-branch')}${group('remotes','远程分支','cloud')}${group('tags','标签','tag')}</nav>
+    ${button('co-prs','git-pull-request','仓库协作','co-launch','仓库协作')}
     <div class="scenery"></div>
     <div class="tools">${button('identity','settings','账号与认证 · 仓库设置','settings','账号与认证')}${button('logs','file-text','错误日志','','日志')}</div>`
 }
@@ -375,7 +392,7 @@ function openDialog() {
   dialog('打开本地仓库',`<p>仅打开你信任的项目。提交和切换分支时可能执行仓库中的 Git 钩子。</p>
     ${field('path','项目文件夹','','文件夹绝对路径')}
     <div class="options">${windows?button('browse','folder-open','浏览文件夹','','浏览'):''}${button('net-clone','cloud-download','克隆仓库','','克隆仓库')}${button('init','folder-plus','初始化新仓库','','初始化仓库')}</div>
-    <h3>最近打开</h3>${recent().map((dir,i)=>`<button type="button" class="option" data-act="recent" data-i="${i}">${ico('folder-git-2')}<span>${esc(dir)}</span></button>`).join('')}
+    ${starred()}<h3>最近打开</h3>${recent().map((dir,i)=>`<button type="button" class="option" data-act="recent" data-i="${i}">${ico('folder-git-2')}<span>${esc(dir)}</span></button>`).join('')}
     ${button('demo','layers','打开练习仓库','option','练习仓库')}`,'choose','打开')
 }
 const diagnostic=$('#diagnostic')
@@ -422,11 +439,13 @@ async function open(cwd, op='open', restoring=false) {
   const result=await api(op,{cwd,restoring})
   if(op!=='demo')guide.stop()
   foldedFolders.clear()
+  if(repo?.cwd)drafts.set(repo.cwd,draft)
+  if(!tabs.includes(result.cwd))tabs.push(result.cwd)
   repo=result
   windows=result.windows
   if(op==='demo') demo=repo.cwd
   else localStorage.recent=JSON.stringify([repo.cwd,...recent().filter(r=>r!==repo.cwd)].slice(0,5))
-  draft=''
+  draft=drafts.get(repo.cwd)||''
   reset()
   state.view=repo.history.length&&!repo.operation&&!conflicts().length?'history':'work'
   modal.close()
@@ -441,9 +460,10 @@ async function refresh() {
   if($('.working #list'))$('#list').scrollTop=fileTop
 }
 const terminal=createTerminal({api,ico,esc,context:()=>repo,complete,showLogs})
-const integration=createIntegration({api,context:()=>repo,dialog,esc,ico,button,mutate})
+const collaboration=createCollaboration({api,context:()=>repo,dialog,esc,button,field,mutate,open})
+const integration=createIntegration({api,context:()=>repo,dialog,esc,ico,button,mutate,collaboration})
 const accounts=createAccounts({api,context:()=>repo,git:()=>gitInfo,ico,esc,button,dialog,field,mutate,openDialog})
-const actions=createActions({api,context:()=>({repo,state,raw}),dialog,button,field,esc,ico,toast,mutate,selectRow})
+const actions=createActions({collaboration,api,context:()=>({repo,state,raw}),dialog,button,field,esc,ico,toast,mutate,selectRow})
 const branches=createBranches({context:()=>repo,button,ico,esc,dialog,field,stashMenu,api,actions})
 const guide=createGuide({ico,esc,button,context:()=>({repo,demo}),open,preview:(...args)=>terminal.preview(...args),
   navigate:view=>{reset();state.view=view;render()},run,openDialog})
@@ -466,7 +486,9 @@ async function complete({action,data,message},ok) {
   }
   // Refresh account panels in place so the terminal stays on top until dismissed.
   const accountPanel=action==='connection'||action==='identity'
-  if(!accountPanel)modal.close()
+  const coPanel=action==='collab'&&data.tool!=='checkoutPr'
+  if(!accountPanel&&!coPanel)modal.close()
+  if(action==='collab'&&!coPanel){reset();state.view='history'}
   if(action==='init')return open(data.name)
   if(action==='manual')reset()
   if(action==='tool'){
@@ -485,6 +507,7 @@ async function complete({action,data,message},ok) {
   if(['resolve','resolution','continueOp','abortOp'].includes(action)){reset();state.view='work'}
   await refresh()
   if(accountPanel)await accounts.after(action,data)
+  if(coPanel)await collaboration.after()
   guide.completed(action,data)
   if(message)toast(message)
 }
@@ -532,6 +555,9 @@ async function enterGit() {
 }
 
 async function act(action,el) {
+  if(action==='co-login')return accounts.show('github')
+  if(action==='co-manage')return accounts.show('remotes')
+  if(action.startsWith('co-'))return collaboration.run(action.slice(3),el)
   if(action.startsWith('team-'))return integration.run(action.slice(5),el)
   if(action.startsWith('net-'))return accounts.run(action.slice(4),el)
   if(action.startsWith('op-'))return actions.run(action.slice(3),el)
@@ -573,6 +599,24 @@ async function act(action,el) {
       $('header').innerHTML=toolbar()
       break
     case 'open': openDialog();break
+    case 'tabRepo':return open(tabs[index])
+    case 'closeRepo':{
+      const dir=tabs[index]
+      if(dir===repo.cwd)await open(tabs[index===0?1:index-1])
+      tabs.splice(index,1)
+      return render()
+    }
+    case 'favorite':{
+      const saved=favorites().find(v=>v.dir===repo.cwd)
+      return dialog('仓库收藏','<p>'+esc(repo.cwd)+'</p>'+field('starGroup','分组',saved?.group||'我的项目')+(saved?button('removeStar','trash-2','取消收藏','danger','取消收藏'):''),'saveStar','保存')
+    }
+    case 'saveStar':case 'removeStar':{
+      const saved=favorites().filter(v=>v.dir!==repo.cwd)
+      if(action==='saveStar')saved.push({dir:repo.cwd,group:val('starGroup')||'我的项目'})
+      localStorage.favorites=JSON.stringify(saved)
+      return openDialog()
+    }
+    case 'starred':return open(favorites()[index].dir)
     case 'browse': {
       const path=await api('browse')
       if(path&&$('#path'))$('#path').value=path
@@ -795,6 +839,7 @@ document.addEventListener('input',e=>{
   if(e.target.id==='draft')draft=e.target.value
 })
 document.addEventListener('change',e=>{
+  if(['prTarget','prUser'].includes(e.target.id)&&$('#pr-results'))run(()=>collaboration.run('reload',e.target))
   if(e.target.id==='compare-target')run(()=>integration.compare(repo.refs.find(r=>r.ref===e.target.value)))
   if(e.target.id==='log-index')showLogs(records,Number(e.target.value))
   if(e.target.id==='filter')run(async()=>{

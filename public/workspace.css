@@ -94,6 +94,29 @@ main:has(#coach:empty) { grid-template-rows:66px minmax(0,1fr) }
 .op-panel>div { display:flex; align-items:center; gap:6px; margin-top:9px }
 .op-panel .danger,.unmerged,.conflict-bar>.icon { color:var(--red) }
 .conflict-bar button { flex:none; font-size:13px; padding:0 8px }
+.repo-tabs { max-height:108px; overflow:auto; flex:none; padding:0 10px 5px; border-bottom:1px solid var(--line) }
+.repo-tabs>div { display:flex; align-items:center; border-radius:5px }
+.repo-tabs button { height:30px; padding:0 8px; font-size:13px }
+.repo-tabs [role=tab] { flex:1; display:block; text-align:left; min-width:0; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.repo-tabs .selected { background:var(--active); color:var(--accent) }
+.co-launch { justify-content:flex-start; margin:6px 12px; flex:none; padding-left:10px }
+#modal:has(#collaboration) { width:min(760px,94vw); max-height:92dvh }
+#collaboration .auth-tabs { display:flex; gap:4px; flex-wrap:wrap }
+#collaboration .auth-tabs button { flex:auto }
+.co-body { font-size:14px; margin-top:14px; overflow-wrap:anywhere }
+.co-body section,.co-body .pr-item { padding:10px 4px; border-bottom:1px solid var(--line) }
+.co-body section p { margin:4px 0; user-select:text }
+.co-body pre { white-space:pre-wrap; user-select:text; overflow:auto; max-height:30vh; padding:12px; background:var(--sub) }
+.co-row { display:flex; gap:8px; align-items:center; margin:6px 0; flex-wrap:wrap }
+.co-row .field { flex:1 1 200px; min-width:0; margin:6px 0 }
+.co-row strong { min-width:0; max-width:100% }
+.co-row button { font-size:13px; padding:0 9px; max-width:100%; height:auto; min-height:34px; white-space:normal; overflow-wrap:anywhere }
+.co-row button.active { color:var(--accent); background:var(--active) }
+.co-row button.danger { color:var(--red) }
+.co-body .pr-item { width:100%; height:auto; flex-direction:column; align-items:flex-start; text-align:left; white-space:normal; gap:5px }
+.pr-item small { color:var(--muted) }
+#pr-results,#pr-details { max-height:45dvh; overflow:auto; margin-top:12px }
+#pr-details p { user-select:text; color:var(--ink) }
 .conflict-code { white-space:pre; font:13px/1.75 Consolas,"Microsoft YaHei UI",monospace; padding:0 15px }
 #modal:has(.integration) { width:min(1200px,95vw); max-height:94dvh }
 #modal:has(#branch-compare) { width:min(900px,95vw) }

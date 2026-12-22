@@ -188,6 +188,11 @@ impl Plan {
             }
         } else {
             self.repo.validate(&self.request)?;
+            if self.request.action == "collab"
+                && self.repo.collab_commands(&self.request)? != self.commands
+            {
+                return Err("目标已改变，请重新预览。".into());
+            }
             if self.request.action == "connection"
                 && self.repo.connection(&self.request)? != self.commands
             {

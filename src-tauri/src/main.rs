@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod accounts;
+mod collaboration;
 mod comparison;
 mod conflict;
 mod error;
@@ -8,6 +9,7 @@ mod fetch;
 mod patch;
 mod practice;
 mod process;
+mod pulls;
 mod repo;
 mod terminal;
 #[cfg(test)]
@@ -79,11 +81,43 @@ struct Desktop {
     running: Option<terminal::Running>,
 }
 
-fn open_external(path: impl AsRef<std::ffi::OsStr>) -> Result<()> {
+fn open_folder(path: impl AsRef<std::ffi::OsStr>) -> Result<()> {
     let explorer =
         PathBuf::from(env::var_os("WINDIR").ok_or("找不到 Windows 目录")?).join("explorer.exe");
     Command::new(explorer).arg(path).spawn()?;
     Ok(())
+}
+
+fn open_web(link: &str) -> Result<()> {
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+    let url = tauri::Url::parse(link).map_err(|_| "网址无效。")?;
+    repo::check(
+        url.scheme() == "https"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && matches!(
+                url.host_str(),
+                Some("github.com" | "git-scm.com" | "developer.microsoft.com")
+            ),
+        "不允许打开该网址。",
+    )?;
+    let wide: Vec<u16> = url.as_str().encode_utf16().chain([0]).collect();
+    // Delegate HTTPS directly to the registered handler; Explorer interprets some URLs as paths.
+    let null = std::ptr::null();
+    let status = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            null,
+            wide.as_ptr(),
+            null,
+            null,
+            SW_SHOWNORMAL,
+        )
+    };
+    repo::check(
+        status as isize > 32,
+        "无法打开链接，请检查 Windows 的 HTTPS 默认浏览器设置。",
+    )
 }
 
 impl Desktop {
@@ -148,7 +182,7 @@ impl Desktop {
                 return Ok(json!(self.candidate));
             }
             "installGit" => {
-                open_external("https://git-scm.com/install/windows")?;
+                open_web("https://git-scm.com/install/windows")?;
                 return Ok(json!(true));
             }
             "useGit" => {
@@ -169,7 +203,7 @@ impl Desktop {
             }
             "logs" => return Ok(json!(error::list(&self.data))),
             "logFolder" => {
-                open_external(self.data.join("Logs"))?;
+                open_folder(self.data.join("Logs"))?;
                 return Ok(json!(true));
             }
             "copyLog" | "copy" => {
@@ -224,6 +258,8 @@ impl Desktop {
         };
         match q.op.as_str() {
             "accounts" => repo.accounts(q),
+            "collaboration" => repo.collaboration(q),
+            "pulls" => repo.pulls(q),
             "remotes" => repo.remote_info(),
             "access" => repo.access(q),
             "accountApi" => repo.account_api(q),
@@ -257,6 +293,8 @@ impl Desktop {
                         commands.insert(0, terminal::commands(q)?.remove(0));
                     }
                     commands
+                } else if q.action == "collab" {
+                    repo.collab_commands(q)?
                 } else if q.action == "connection" {
                     repo.connection(q)?
                 } else if q.action == "tool" {
@@ -325,8 +363,10 @@ async fn repository(
         match app.handle(&payload) {
             Ok(value) => json!({"data":value}),
             Err(e)
-                if matches!(payload.op.as_str(), "accountApi" | "accounts" | "remotes")
-                    || payload.action == "connection"
+                if matches!(
+                    payload.op.as_str(),
+                    "accountApi" | "accounts" | "remotes" | "pulls"
+                ) || payload.action == "connection"
                     || accounts::reject_secrets(&payload).is_err() =>
             {
                 json!({"error":e.message})
@@ -387,7 +427,7 @@ fn main() {
             .set_description("未检测到 Microsoft Edge WebView2 运行时。是否打开微软官方下载页面？安装完成后请重新启动 GitLoom。")
             .set_buttons(rfd::MessageButtons::YesNo).show();
         if choice == rfd::MessageDialogResult::Yes {
-            let _ = open_external("https://developer.microsoft.com/microsoft-edge/webview2/");
+            let _ = open_web("https://developer.microsoft.com/microsoft-edge/webview2/");
         }
         return;
     }

@@ -27,7 +27,7 @@ fn host(q: &Request) -> Result<&str> {
     )?;
     Ok(h)
 }
-fn username(s: &str) -> bool {
+pub(crate) fn username(s: &str) -> bool {
     !s.is_empty()
         && !s.starts_with('-')
         && s.len() <= 100
@@ -130,7 +130,7 @@ impl Repo {
             .trim()
             .into()
     }
-    fn gcm(&self) -> Command {
+    pub(crate) fn gcm(&self) -> Command {
         let mut c = Command::new(&self.exe);
         c.arg("credential-manager")
             .current_dir(self.exe.parent().unwrap())
@@ -445,11 +445,22 @@ fn pipe(mut cmd: Command, input: &str) -> Result<String> {
 }
 
 fn api_request(h: &str, endpoint: &str, token: &str) -> Result<Value> {
+    github_request(h, endpoint, Some(token), None)
+}
+
+pub(crate) fn github_request(
+    h: &str,
+    endpoint: &str,
+    auth: Option<&str>,
+    post: Option<&Value>,
+) -> Result<Value> {
+    let token = auth.unwrap_or("");
     check(
-        !token.is_empty()
-            && token
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)),
+        auth.is_none()
+            || !token.is_empty()
+                && token
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b)),
         "令牌格式错误，请重新授权。",
     )?;
     let base = if h == "github.com" {
@@ -461,6 +472,7 @@ fn api_request(h: &str, endpoint: &str, token: &str) -> Result<Value> {
     curl.args([
         "-q",
         "-sS",
+        "--globoff",
         "--max-time",
         "18",
         "--proto",
@@ -475,16 +487,25 @@ fn api_request(h: &str, endpoint: &str, token: &str) -> Result<Value> {
         "-",
         &format!("{base}/{endpoint}"),
     ]);
-    let output = pipe(
-        curl,
-        &format!("header = \"Authorization: Bearer {token}\"\n"),
-    )?;
+    let mut config = String::new();
+    if auth.is_some() {
+        config.push_str(&format!("header = \"Authorization: Bearer {token}\"\n"));
+    }
+    if let Some(body) = post {
+        check(auth.is_some(), "创建 PR 请先登录 GitHub。")?;
+        config.push_str(&format!(
+            "header = \"Content-Type: application/json\"\ndata = {}\n",
+            json!(body.to_string())
+        ));
+    }
+    let output = pipe(curl, &config)?;
     let (body, status) = output.trim_end().rsplit_once('\n').ok_or("API 响应异常")?;
     api_response(status, body)
 }
 pub(crate) fn api_response(status: &str, body: &str) -> Result<Value> {
     match status {
-        "200" => serde_json::from_str(body).map_err(|_| "GitHub API 响应无效。".into()),
+        "200" | "201" => serde_json::from_str(body).map_err(|_| "GitHub API 响应无效。".into()),
+        "422" => Err("请检查源分支是否已推送、是否有新提交，或是否已存在相同 PR。".into()),
         "401" => Err("认证失败，令牌无效或已经过期。".into()),
         "403" => Err("GitHub 拒绝访问，请检查授权范围、组织策略和请求额度。".into()),
         "404" => Err("仓库不存在、分支不存在或账号未获授权。".into()),
@@ -493,6 +514,24 @@ pub(crate) fn api_response(status: &str, body: &str) -> Result<Value> {
 }
 
 impl Repo {
+    pub(crate) fn github_token(&self, user: &str) -> Result<Option<String>> {
+        if user.is_empty() {
+            return Ok(None);
+        }
+        check(username(user), "GitHub 账号无效。")?;
+        let mut cmd = self.gcm();
+        cmd.arg("get");
+        let output = pipe(
+            cmd,
+            &format!("protocol=https\nhost=github.com\nusername={user}\n\n"),
+        )?;
+        let token = output
+            .lines()
+            .find_map(|s| s.strip_prefix("password="))
+            .ok_or("请重新登录 GitHub。")?;
+        Ok(Some(token.to_owned()))
+    }
+
     pub fn account_api(&self, q: &Request) -> Result<Value> {
         self.authorize(q, api_request, |verb, input| {
             let mut cmd = self.gcm();

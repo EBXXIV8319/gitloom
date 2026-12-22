@@ -8,7 +8,7 @@
 
 ## 开始使用
 
-GitLoom 0.8.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows ConPTY，请使用 Windows 10 1809 或更新版本的 x64 系统。将 `GitLoom.exe` 放到可写文件夹后双击即可运行。无需 Node.js、浏览器窗口或本地服务器。首次运行会在 EXE 旁创建 `Data`，其中包含 WebView2 配置、日志和练习仓库。缺少 WebView2 时按提示安装 [Microsoft Edge WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
+GitLoom 0.9.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows ConPTY，请使用 Windows 10 1809 或更新版本的 x64 系统。将 `GitLoom.exe` 放到可写文件夹后双击即可运行。无需 Node.js、浏览器窗口或本地服务器。首次运行会在 EXE 旁创建 `Data`，其中包含 WebView2 配置、日志和练习仓库。缺少 WebView2 时按提示安装 [Microsoft Edge WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 从 0.3.3 升级时，退出旧版，保留旧目录备份。将旧版 Data 中的 `git-path.txt`、`practice.json`、对应的 `practice-*` 目录和 `Logs` 一起迁移到新版 Data。旧版浏览器缓存无需迁移，主题和最近打开的路径需要重新设置。
 
@@ -31,7 +31,7 @@ GitLoom 0.8.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows Co
 
 ### 右键菜单与提交恢复
 
-- 在提交记录、分支、标签、文件、目录、贮藏或代码差异上右键，也可以聚焦后按 Shift+F10。可复制、比较、查历史、导出补丁和源码，或从指定提交建立分支和标签。PR 与 Release 入口打开对应的 GitHub 页面，不直接提交或发布。
+- 在提交记录、分支、标签、文件、目录、贮藏或代码差异上右键，也可以聚焦后按 Shift+F10。可复制、比较、查历史、导出补丁和源码，或从指定提交建立分支和标签。关联 PR 直接在应用内查看，Release 入口打开 GitHub 页面。
 - 在工作区的文本差异中点击增删行，Shift 连选，点击顶部的暂存或取消暂存按钮。右键可按行或整块操作、复制增删内容及丢弃未暂存代码块。终端会显示实际补丁。二进制、截断或已变化的差异不支持按行应用。
 - 在文件菜单中可用记事本、VS Code 或资源管理器打开路径，查看 Blame、贮藏、忽略或停止跟踪。丢弃未暂存修改会恢复到暂存区版本，同时清理指定路径下的未跟踪文件，不可直接撤销。
 - 「提交历史」工具栏支持 Amend 和撤销最近提交。Soft Reset 保留暂存区和工作区；Mixed Reset 重置暂存区，保留工作区；Hard Reset 同时重置二者，需输入目标短哈希。共享历史建议使用 Revert。
@@ -52,6 +52,14 @@ GitLoom 0.8.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows Co
 2. 开发个人功能时选「从此处新建独立分支」，输入 `feature_a`。保持「跟踪起点分支」未勾选，确认后按 `--no-track` 创建并切换。只继承起点的提交历史，不设置上游。若要继续接收该远程分支的更新，改选「新建并跟踪此分支」。
 3. 右键本地 `feature_a`，选择「推送到同名分支并跟踪」，确认目标是 `origin/feature_a`。推送成功后，它成为默认上游，不会改写 `origin/indoor_dev`。
 4. 右键本地分支可查看全部跟踪关系（`git --no-pager branch -vv`）、设置、更改或取消上游。右键远程分支也可直接将它设为当前分支的上游。修改跟踪关系本身不移动分支、不推送提交。
+
+### 仓库协作
+
+- **PR**：右键本地分支查看关联 PR，或在侧栏「仓库协作」选择目标仓库查看开放 PR。支持 GitHub.com，公开仓库可匿名读取。详情包含 CI、审核、评论和行内评论。检出会抓取 PR 引用，按已查看的提交创建独立分支，不跟踪贡献者的远端。
+- **Fork**：抓取团队仓库后，在「Fork」分别指定当前分支的拉取来源和推送目标。推送源分支后，选择「新建 PR」，核对源仓库、目标仓库、分支和授权账号。点击「发布至 GitHub」才会实际创建 PR。网络超时请先检查列表，避免重复发布。
+- **工作树**：选择已有空闲分支，或填写新分支名并指定新目录。支持打开、锁定、解锁和移除；不会强制清理有未保存内容的工作树。打开多个仓库会在侧栏生成标签页，提交草稿按路径暂存于内存。点左上角仓库名可收藏当前仓库和设置分组。
+- **Git LFS**：依赖系统 Git LFS，可按仓库初始化并管理跟踪规则。请一并提交 `.gitattributes`，添加规则不会改写旧提交。
+- **子模块**：查看状态、初始化配置或递归检出仓库记录的提交。仅在信任子模块来源时执行更新。
 
 ### Fork 同步与冲突处理
 
@@ -109,8 +117,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --release --locked
 ```
 
 - 脚本使用 Cargo 直接编译，并用系统的 `tar.exe` 打包。无需 npm、Tauri CLI 或额外的前端构建步骤。
-- `-SideBySide` 保留旧版，输出到 `dist\0.8.0\GitLoom\GitLoom.exe`；不带参数时输出到 `dist\GitLoom\GitLoom.exe`。构建前请退出目标目录中的程序。
-- 发布包为 `dist\GitLoom-0.8.0-win-x64-portable.zip`，仅含 EXE、说明和许可文件，不包含 Data。传入 `-SkipZip` 可跳过压缩。
+- `-SideBySide` 保留旧版，输出到 `dist\0.9.0\GitLoom\GitLoom.exe`；不带参数时输出到 `dist\GitLoom\GitLoom.exe`。构建前请退出目标目录中的程序。
+- 发布包为 `dist\GitLoom-0.9.0-win-x64-portable.zip`，仅含 EXE、说明和许可文件，不包含 Data。传入 `-SkipZip` 可跳过压缩。
 - 开发调试可执行 `cargo run --manifest-path src-tauri/Cargo.toml --locked`。测试使用临时仓库和本地裸仓库，不会对外推送。
 
 桌面入口和 IPC 位于 `src-tauri/src/main.rs`，仓库操作位于 `process.rs`、`repo.rs`，命令预览和伪终端在 `terminal.rs`，错误诊断在 `error.rs`。Tauri 将 `public/` 资源编入 EXE，其中 `guide.js` 和 `terminal.js` 分别负责教程和终端界面。运行时使用系统提供的 WebView2 和 Git，不内置这两个程序。

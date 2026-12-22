@@ -13,6 +13,17 @@ impl Repo {
         use sha2::{Digest, Sha256};
         let mut hash = Sha256::new();
         match q.tool.as_str() {
+            "route" | "checkoutPr" | "subInit" | "subUpdate" | "lfsTrack" | "lfsUntrack"
+            | "lfsInstall" => {
+                hash.update(self.run(&["config", "--local", "-z", "--list"])?);
+                for path in [".gitmodules", ".gitattributes"] {
+                    let path = self.root.join(path);
+                    if path.is_file() && !path.is_symlink() {
+                        std::io::copy(&mut fs::File::open(path)?, &mut hash)?;
+                    }
+                    hash.update([0]);
+                }
+            }
             "editRemote" | "removeRemote" => {
                 if q.remote.starts_with('-')
                     || !self.run(&["remote"])?.lines().any(|r| r == q.remote)
@@ -162,7 +173,7 @@ impl Repo {
                         && !q.text.contains(['\r', '\n', '"', '\\']),
                     "无效的 GitHub 链接",
                 )?;
-                crate::open_external(format!("https://github.com/{slug}{}", q.text))?;
+                crate::open_web(&format!("https://github.com/{slug}{}", q.text))?;
                 Ok(Value::Null)
             }
             "edit" | "code" | "reveal" => {
@@ -190,7 +201,7 @@ impl Repo {
                     }
                     cmd.spawn()?;
                 } else if path.is_dir() {
-                    crate::open_external(path)?;
+                    crate::open_folder(path)?;
                 } else {
                     Command::new(sys.join("System32/notepad.exe"))
                         .arg(path)

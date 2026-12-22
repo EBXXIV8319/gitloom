@@ -592,7 +592,7 @@ impl Repo {
                     }
                 }
             }
-            "tool" | "patch" => {
+            "tool" | "patch" | "collab" => {
                 check(q.index == self.index()?, "暂存区已变化，请刷新后重新选择。")?;
             }
             "manual" | "connection" => {}

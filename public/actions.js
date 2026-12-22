@@ -1,4 +1,4 @@
-export function createActions({api,context,dialog,button,field,esc,ico,toast,mutate,selectRow}){
+export function createActions({collaboration,api,context,dialog,button,field,esc,ico,toast,mutate,selectRow}){
   const $=s=>document.querySelector(s)
   const item=(key,icon,label,reason='',danger=false)=>button('op-'+key,icon,reason||label,'option'+(danger?' danger':''),label)
     .replace('<button',reason?'<button disabled':'<button')
@@ -24,7 +24,7 @@ export function createActions({api,context,dialog,button,field,esc,ico,toast,mut
         item('release','package','在 GitHub 创建 Release')+sep+item('deleteTag','trash-2','删除本地标签…','',true)+item('deleteRemoteTag','trash-2','删除远程标签…','',true)
       const local=ref.kind==='heads'
       const integrate=ref.name===repo.branch?'':item('merge','git-merge','普通合并…')+item('squash','layers','压缩合并…')+item('rebase','git-pull-request','变基到此分支…')
-      return sep+copy('copyName','复制分支名')+compare+integrate+(local?create+item('rename','file-text','重命名分支…')+item('worktree','folder-plus','新建分离工作树…')+item('pulls','git-pull-request','查看关联 PR'):
+      return sep+copy('copyName','复制分支名')+compare+integrate+(local?create+item('rename','file-text','重命名分支…')+item('worktree','folder-plus','新建工作树…')+item('pulls','git-pull-request','查看关联 PR'):
         item('tree','cloud','在 GitHub 查看')+item('pr','git-pull-request','在 GitHub 创建 PR')+item('deleteRemote','trash-2','删除远程分支…','',true))
     }
     if(row.matches('.row')){
@@ -118,8 +118,8 @@ export function createActions({api,context,dialog,button,field,esc,ico,toast,mut
       case 'details':return execute(key,{id})
       case 'web':return github('/commit/'+id)
       case 'tree':return github('/tree/'+encodeURIComponent(branch))
-      case 'pr':return github('/compare/'+encodeURIComponent(branch)+'?expand=1')
-      case 'pulls':return github('/pulls?q='+encodeURIComponent('is:pr head:'+branch))
+      case 'pr':return collaboration.show('createForm',ref)
+      case 'pulls':return collaboration.show('linked',ref)
       case 'release':return github('/releases/new?tag='+encodeURIComponent(name))
       case 'compareHead':case 'previous':return execute('compare',{id,source:key==='previous'?parents[0]:repo.head})
       case 'compare':{
@@ -132,7 +132,7 @@ export function createActions({api,context,dialog,button,field,esc,ico,toast,mut
         if(key==='recover')id=el.dataset.id
         return form(key==='recover'?'创建恢复分支':'创建并切换分支','<p>起点：'+id.slice(0,10)+(key==='recover'?' · 保持当前分支和工作区不变':'')+'</p>'+field('name','分支名称',key==='recover'?'recovery/'+id.slice(0,7):''),()=>execute(key,{id,name:val('name')}))
       }
-      case 'worktree':return form('创建分离工作树',field('name','新目录的绝对路径'),()=>execute(key,{id,name:val('name')}))
+      case 'worktree':return collaboration.show('trees',ref)
       case 'newTag':id=repo.head
       case 'tag':return form('创建标签','<p>提交：'+esc(id.slice(0,10))+'</p>'+field('name','标签名称')+field('note','附注（留空创建轻量标签）'),()=>execute('tag',{id,name:val('name'),message:val('note')}))
       case 'pushTag':return form('推送标签 '+name,remoteField(),()=>execute(key,{id,name,remote:val('targetRemote')}))
