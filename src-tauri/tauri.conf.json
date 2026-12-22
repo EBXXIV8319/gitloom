@@ -1,0 +1,13 @@
+{
+  "productName":"GitLoom",
+  "identifier":"com.gitloom.desktop",
+  "build":{"frontendDist":"../public"},
+  "app":{
+    "windows":[],
+    "withGlobalTauri":true,
+    "security":{
+      "csp":"default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'"
+    }
+  },
+  "bundle":{"active":false,"icon":["../GitLoom.ico"]}
+}

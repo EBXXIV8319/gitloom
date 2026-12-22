@@ -1,0 +1,581 @@
+use super::*;
+use tempfile::TempDir;
+
+fn setup() -> (TempDir, Repo) {
+    let base = tempfile::tempdir().unwrap();
+    let dir = base.path().join("测试 git");
+    fs::create_dir(&dir).unwrap();
+    let exe = process::detect(&PathBuf::new()).unwrap().file;
+    let repo = Repo::open(&exe, &dir, true).unwrap();
+    for (key, value) in [
+        ("commit.gpgsign", "false"),
+        ("user.name", "Test"),
+        ("user.email", "test@example.com"),
+    ] {
+        repo.run(&["config", key, value]).unwrap();
+    }
+    (base, repo)
+}
+
+fn action(r: &Repo, a: &str, name: &str) -> Request {
+    let state = r.snapshot(&Request::default()).unwrap();
+    let mut req: Request = serde_json::from_value(state).unwrap();
+    req.action = a.into();
+    req.name = name.into();
+    req.message = "test".into();
+    req.remote = "origin".into();
+    req
+}
+fn change(r: &Repo, a: &str, n: &str) {
+    r.change(&action(r, a, n)).unwrap();
+}
+fn initial(r: &Repo) {
+    r.run(&["commit", "--allow-empty", "-m", "first"]).unwrap();
+}
+
+#[test]
+fn manual_git_args() {
+    let mut q = Request {
+        action: "manual".into(),
+        ..Default::default()
+    };
+    for bad in ["cmd /c dir", "git", "git status\ngit add .", "git log '"] {
+        q.text = bad.into();
+        assert!(terminal::commands(&q).is_err());
+    }
+    q.text = "git -C 'D:/中文 目录' worktree list".into();
+    assert_eq!(
+        terminal::commands(&q).unwrap()[0],
+        ["-C", "D:/中文 目录", "worktree", "list"]
+    );
+}
+
+#[test]
+fn terminal_only_executes_confirmed_plan_once() {
+    let (base, r) = setup();
+    initial(&r);
+    let mut d = Desktop {
+        git: Some(r.exe.clone()),
+        current: Some(r.root.clone()),
+        data: base.path().into(),
+        ..Default::default()
+    };
+    fs::write(r.root.join("a b.txt"), "test").unwrap();
+    fs::write(r.root.join("other"), "test").unwrap();
+    let mut q = action(&r, "stage", "a b.txt");
+    q.op = "prepare".into();
+    let plan = d.handle(&q).unwrap();
+    assert_eq!(plan["lines"][0], "git --literal-pathspecs add -- 'a b.txt'");
+    assert!(r.run(&["ls-files"]).unwrap().is_empty());
+    q.ticket = plan["ticket"].as_u64().unwrap();
+    q.op = "cancel".into();
+    d.handle(&q).unwrap();
+    q.op = "execute".into();
+    assert!(d.handle(&q).is_err());
+    assert!(r.run(&["ls-files"]).unwrap().is_empty());
+    q.op = "prepare".into();
+    q.ticket = d.handle(&q).unwrap()["ticket"].as_u64().unwrap();
+    q.op = "execute".into();
+    q.name = "other".into();
+    d.handle(&q).unwrap();
+    assert!(d.handle(&q).is_err());
+    q.op = "poll".into();
+    let start = std::time::Instant::now();
+    let mut output = Vec::new();
+    loop {
+        let result = d.handle(&q).unwrap();
+        // ConPTY requests the cursor position on startup. Emulate xterm's reply.
+        output.extend(serde_json::from_value::<Vec<u8>>(result["bytes"].clone()).unwrap());
+        if output.windows(4).any(|w| w == b"\x1b[6n") {
+            output.clear();
+            d.handle(&Request {
+                op: "input".into(),
+                text: "\x1b[1;1R".into(),
+                ticket: q.ticket,
+                ..Default::default()
+            })
+            .unwrap();
+        }
+        if !result["code"].is_null() {
+            assert_eq!(result["code"], 0);
+            break;
+        }
+        assert!(start.elapsed().as_secs() < 10);
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    assert_eq!(r.run(&["ls-files"]).unwrap().trim(), "a b.txt");
+    q.op = "execute".into();
+    assert!(d.handle(&q).is_err());
+}
+
+#[test]
+fn resume_last_successful_root() {
+    let (base, r) = setup();
+    let desktop = || Desktop {
+        git: Some(r.exe.clone()),
+        data: base.path().into(),
+        ..Default::default()
+    };
+    let resume = Request {
+        op: "resume".into(),
+        ..Default::default()
+    };
+    let mut d = desktop();
+    assert!(d.handle(&resume).unwrap().is_null());
+    let mut q = Request {
+        op: "open".into(),
+        cwd: r.root.clone(),
+        ..Default::default()
+    };
+    d.handle(&q).unwrap();
+    q.cwd.push("child");
+    fs::create_dir(&q.cwd).unwrap();
+    q.restoring = true;
+    assert!(desktop().handle(&q).is_err());
+    q.cwd.push("missing");
+    q.restoring = false;
+    assert!(d.handle(&q).is_err());
+    assert_eq!(desktop().handle(&resume).unwrap(), json!(r.root));
+}
+
+#[test]
+fn initial_commit_literal_and_stale_index() {
+    let (_base, r) = setup();
+    let name = "文件 [1].txt";
+    fs::write(r.root.join(name), "first").unwrap();
+    fs::write(r.root.join("文件 1.txt"), "other").unwrap();
+    let mut q = action(&r, "stage", name);
+    assert!(r.diff(&q).unwrap().contains("+first"));
+    r.change(&q).unwrap();
+    assert_eq!(
+        r.run(&["diff", "--cached", "--name-only", "-z"]).unwrap(),
+        format!("{name}\0")
+    );
+    change(&r, "unstage", name);
+    change(&r, "stage", name);
+    let stale = action(&r, "commit", "");
+    fs::write(r.root.join(name), "next").unwrap();
+    q.staged = true;
+    assert!(r.diff(&q).unwrap().contains("+first"));
+    q.staged = false;
+    assert!(r.diff(&q).unwrap().contains("+next"));
+    r.run(&["add", "--", name]).unwrap();
+    assert!(r.change(&stale).unwrap_err().message.contains("暂存区"));
+    change(&r, "commit", "");
+    q.id = r.run(&["rev-parse", "HEAD"]).unwrap().trim().into();
+    assert_eq!(r.files(&q.id).unwrap()[0]["name"], name);
+    assert!(r.diff(&q).unwrap().contains("+next"));
+    assert!(r.change(&action(&r, "stage", "../file")).is_err());
+}
+
+#[test]
+fn groups_preserve_ignored_and_siblings() {
+    let (_base, r) = setup();
+    fs::create_dir_all(r.root.join("src [1]/sub")).unwrap();
+    for file in [
+        "src [1]/sub/foo",
+        "src [1]/bar",
+        "src [1]/skip.tmp",
+        "other",
+    ] {
+        fs::write(r.root.join(file), "abc").unwrap();
+    }
+    fs::write(r.root.join(".gitignore"), "*.tmp\n").unwrap();
+    let cached = || {
+        r.run(&["diff", "--cached", "--name-only"])
+            .unwrap()
+            .lines()
+            .count()
+    };
+    change(&r, "stageGroup", "src [1]");
+    assert_eq!(cached(), 2);
+    change(&r, "unstageGroup", "src [1]");
+    assert_eq!(cached(), 0);
+    change(&r, "stageGroup", ".");
+    change(&r, "commit", "");
+    fs::remove_file(r.root.join("src [1]/sub/foo")).unwrap();
+    fs::write(r.root.join("other"), "changed").unwrap();
+    change(&r, "stageGroup", ".");
+    assert_eq!(cached(), 2);
+    change(&r, "unstageGroup", "src [1]");
+    assert_eq!(cached(), 1);
+    change(&r, "unstageGroup", ".");
+    assert_eq!(cached(), 0);
+    assert_eq!(fs::read_to_string(r.root.join("other")).unwrap(), "changed");
+}
+
+#[test]
+fn stash_selection_and_cleanup() {
+    let (_base, r) = setup();
+    initial(&r);
+    let list = || {
+        r.run(&["stash", "list", "--format=%H"])
+            .unwrap()
+            .lines()
+            .map(String::from)
+            .collect::<Vec<_>>()
+    };
+    let entry = |operation, slot: usize| {
+        let mut q = action(&r, operation, "");
+        q.slot = Some(slot);
+        q.id = list()[slot].clone();
+        q
+    };
+    fs::write(r.root.join("first"), "one").unwrap();
+    r.run(&["add", "first"]).unwrap();
+    change(&r, "stash", "");
+    let old = entry("dropStash", 0);
+    fs::write(r.root.join("second"), "two").unwrap();
+    change(&r, "stash", "");
+    assert!(r.change(&old).is_err());
+    let mut clear = action(&r, "clearStashes", "");
+    clear.stash_ids = list();
+    assert!(r.change(&clear).is_err());
+    clear.confirmation = "清空".into();
+    let mut pop = entry("pop", 1);
+    pop.restore_index = true;
+    r.change(&pop).unwrap();
+    assert_eq!(
+        r.run(&["diff", "--name-only", "--cached"]).unwrap().trim(),
+        "first"
+    );
+    assert_eq!(list().len(), 1);
+    assert!(r.change(&clear).is_err());
+    assert!(r.change(&entry("pop", 0)).is_err());
+    change(&r, "stash", "");
+    let mut branch = entry("stashBranch", 1);
+    branch.name = "rescue".into();
+    r.change(&branch).unwrap();
+    assert_eq!(
+        r.run(&["branch", "--show-current"]).unwrap().trim(),
+        "rescue"
+    );
+    assert!(r.root.join("second").exists());
+    assert_eq!(list().len(), 1);
+    r.change(&entry("dropStash", 0)).unwrap();
+    assert!(list().is_empty());
+    assert!(r.root.join("second").exists());
+    change(&r, "stash", "");
+    clear = action(&r, "clearStashes", "");
+    clear.confirmation = "清空".into();
+    clear.stash_ids = list();
+    r.change(&clear).unwrap();
+    assert!(list().is_empty());
+}
+
+#[test]
+fn branches_stash_and_fast_forward() {
+    let (_base, r) = setup();
+    initial(&r);
+    change(&r, "create", "topic/a");
+    fs::write(r.root.join("new.txt"), "new").unwrap();
+    assert!(r.change(&action(&r, "switch", "main")).is_err());
+    change(&r, "stash", "");
+    let state = r.snapshot(&Request::default()).unwrap();
+    assert_eq!(state["files"], json!([]));
+    let stash = &state["stashes"][0];
+    assert_eq!(
+        r.files(stash["extra"].as_str().unwrap()).unwrap()[0]["name"],
+        "new.txt"
+    );
+    let mut q = action(&r, "apply", "");
+    q.slot = Some(0);
+    q.id = stash["id"].as_str().unwrap().into();
+    r.change(&q).unwrap();
+    change(&r, "stageGroup", ".");
+    change(&r, "commit", "");
+    change(&r, "switch", "main");
+    change(&r, "merge", "topic/a");
+    assert_eq!(r.run(&["log", "-1", "--format=%s"]).unwrap().trim(), "test");
+}
+
+#[test]
+fn safe_delete_protects_unmerged_and_current() {
+    let (_base, r) = setup();
+    initial(&r);
+    let name = "topic/b";
+    change(&r, "create", name);
+    initial(&r);
+    let mut q = action(&r, "deleteBranch", name);
+    q.id = q.head.clone();
+    assert!(r.change(&q).unwrap_err().message.contains("当前分支"));
+    change(&r, "switch", "main");
+    let mut request = action(&r, "deleteBranch", name);
+    request.id = q.id.clone();
+    assert!(r.change(&request).unwrap_err().message.contains("无法确认"));
+    change(&r, "merge", name);
+    request.head = q.id;
+    r.change(&request).unwrap();
+    assert!(r
+        .run(&["show-ref", "--verify", "refs/heads/topic/b"])
+        .is_err());
+}
+
+#[test]
+fn force_delete_checks_hash_worktrees_and_remote() {
+    let (base, r) = setup();
+    initial(&r);
+    let name = "backup/test";
+    change(&r, "create", name);
+    initial(&r);
+    r.run(&["init", "--bare", "../remote.git"]).unwrap();
+    r.run(&["remote", "add", "origin", "../remote.git"])
+        .unwrap();
+    change(&r, "push", "");
+    let old = action(&r, "state", "").head;
+    change(&r, "switch", "main");
+    let mut q = action(&r, "previewDelete", name);
+    q.id = old.clone();
+    assert_eq!(r.change(&q).unwrap(), 1);
+    q.action = "forceDeleteBranch".into();
+    assert!(r.change(&q).unwrap_err().message.contains("哈希"));
+    q.confirmation = q.id[..7].into();
+    let other = base.path().join("linked");
+    r.run(&["worktree", "add", other.to_str().unwrap(), name])
+        .unwrap();
+    assert!(r.change(&q).is_err());
+    let linked = Repo::open(&r.exe, &other, false).unwrap();
+    initial(&linked);
+    linked.run(&["switch", "--detach"]).unwrap();
+    assert!(r.change(&q).unwrap_err().message.contains("目标分支"));
+    q.id = action(&linked, "state", "").head;
+    q.confirmation = q.id[..7].into();
+    r.change(&q).unwrap();
+    assert_eq!(
+        r.run(&["rev-parse", "origin/backup/test"]).unwrap().trim(),
+        old
+    );
+}
+
+#[test]
+fn independent_and_tracking_branches() {
+    let (_base, r) = setup();
+    initial(&r);
+    r.run(&["init", "--bare", "-b", "main", "../remote.git"])
+        .unwrap();
+    r.run(&["remote", "add", "origin", "../remote.git"])
+        .unwrap();
+    r.run(&["push", "origin", "main:refs/heads/indoor_dev"])
+        .unwrap();
+    r.run(&["config", "branch.autoSetupMerge", "always"])
+        .unwrap();
+    let mut q = action(&r, "createFrom", "feature_a");
+    q.source = "refs/remotes/origin/indoor_dev".into();
+    q.id = q.head.clone();
+    r.change(&q).unwrap();
+    let state = || r.snapshot(&Request::default()).unwrap();
+    assert_eq!(state()["tracking"], "");
+    assert_eq!(state()["head"], q.id);
+    let mut publish = action(&r, "push", "feature_a");
+    publish.id = q.id.clone();
+    r.change(&publish).unwrap();
+    assert_eq!(state()["tracking"], "origin/feature_a");
+    assert!(r.change(&publish).is_err());
+    let mut un = action(&r, "unsetUpstream", "feature_a");
+    un.upstream = "refs/remotes/origin/feature_a".into();
+    r.change(&un).unwrap();
+    assert_eq!(state()["tracking"], "");
+    let mut set = action(&r, "setUpstream", "feature_a");
+    set.source = q.source.clone();
+    set.id = q.id.clone();
+    r.change(&set).unwrap();
+    assert_eq!(state()["tracking"], "origin/indoor_dev");
+    let mut tracked = action(&r, "createFrom", "review");
+    tracked.source = q.source;
+    tracked.track = true;
+    tracked.id = "0".repeat(40);
+    assert!(r.change(&tracked).is_err());
+    tracked.id = q.id;
+    r.run(&["config", "branch.autoSetupMerge", "false"])
+        .unwrap();
+    r.change(&tracked).unwrap();
+    assert_eq!(state()["tracking"], "origin/indoor_dev");
+    let mut pull = action(&r, "pull", "");
+    pull.source = "refs/heads/other".into();
+    assert!(r.change(&pull).is_err());
+    pull.source = "refs/heads/indoor_dev".into();
+    r.change(&pull).unwrap();
+    change(&r, "tracking", "");
+}
+
+#[test]
+fn prune_preview_and_fetch_summary() {
+    let (base, r) = setup();
+    initial(&r);
+    r.run(&["init", "--bare", "-b", "main", "../remote.git"])
+        .unwrap();
+    r.run(&["remote", "add", "origin", "../remote.git"])
+        .unwrap();
+    change(&r, "push", "");
+    r.run(&["branch", "local-only"]).unwrap();
+    r.run(&["branch", "--track", "kept", "origin/main"])
+        .unwrap();
+    r.run(&["tag", "local-tag"]).unwrap();
+    r.run(&["config", "fetch.prune", "true"]).unwrap();
+    r.run(&["config", "fetch.pruneTags", "true"]).unwrap();
+    r.run(&["update-ref", "refs/remotes/elsewhere/old", "HEAD"])
+        .unwrap();
+    r.run(&["update-ref", "refs/remotes/origin/old/测试", "HEAD"])
+        .unwrap();
+    r.run(&["branch", "--track", "alias", "origin/old/测试"])
+        .unwrap();
+    r.run(&["remote", "set-head", "origin", "main"]).unwrap();
+    change(&r, "fetch", "");
+    assert_eq!(r.preview_prune("origin").unwrap(), ["origin/old/测试"]);
+    let mut q = action(&r, "fetch", "");
+    q.prune = true;
+    let plan = terminal::Plan {
+        ticket: 1,
+        repo: r.clone(),
+        request: q.clone(),
+        commands: terminal::commands(&q).unwrap(),
+        stale: r.preview_prune("origin").unwrap(),
+    };
+    assert_eq!(plan.preview()["stale"], json!(["origin/old/测试"]));
+    r.run(&["update-ref", "refs/remotes/origin/extra", "HEAD"])
+        .unwrap();
+    assert!(plan.start(terminal::size(&q)).is_err());
+    assert_eq!(r.preview_prune("origin").unwrap().len(), 2);
+    r.run(&["clone", "../remote.git", "../publisher"]).unwrap();
+    let other = Repo::open(&r.exe, &base.path().join("publisher"), false).unwrap();
+    other
+        .run(&[
+            "-c",
+            "user.name=Author",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "next",
+        ])
+        .unwrap();
+    other
+        .run(&["push", "origin", "main", "main:refs/heads/added"])
+        .unwrap();
+    q = action(&r, "fetch", "");
+    q.prune = true;
+    let before = fetch::FetchSnapshot::capture(&r, "origin").unwrap();
+    r.change(&q).unwrap();
+    assert_eq!(
+        before.changes().unwrap(),
+        json!({"added":1,"updated":1,"removed":2})
+    );
+    assert!(r.preview_prune("origin").unwrap().is_empty());
+    let state = r.snapshot(&Request::default()).unwrap();
+    let refs = state["refs"].as_array().unwrap();
+    let gone: Vec<_> = refs
+        .iter()
+        .filter(|r| r["gone"] == true)
+        .map(|r| r["name"].clone())
+        .collect();
+    assert_eq!(gone, [json!("alias")]);
+    for name in ["local-tag", "elsewhere/old", "kept", "local-only"] {
+        assert!(refs.iter().any(|r| r["name"] == name));
+    }
+    r.run(&[
+        "config",
+        "--add",
+        "remote.origin.fetch",
+        "+refs/tags/*:refs/tags/*",
+    ])
+    .unwrap();
+    assert!(r.preview_prune("origin").is_err());
+}
+
+#[test]
+fn remote_sync_with_local_bare() {
+    let (base, r) = setup();
+    initial(&r);
+    r.run(&["init", "--bare", "-b", "main", "../remote.git"])
+        .unwrap();
+    r.run(&["remote", "add", "origin", "../remote.git"])
+        .unwrap();
+    change(&r, "push", "");
+    r.run(&["clone", "../remote.git", "../other"]).unwrap();
+    let other = Repo::open(&r.exe, &base.path().join("other"), false).unwrap();
+    other
+        .run(&[
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "user.name=A",
+            "-c",
+            "user.email=a@example.com",
+            "commit",
+            "--allow-empty",
+            "-m",
+            "remote",
+        ])
+        .unwrap();
+    other.run(&["push", "origin", "main"]).unwrap();
+    change(&r, "fetch", "");
+    assert_eq!(
+        r.snapshot(&Request::default()).unwrap()["counts"],
+        json!([0, 1])
+    );
+    change(&r, "pull", "");
+    assert_eq!(
+        r.run(&["log", "-1", "--format=%s"]).unwrap().trim(),
+        "remote"
+    );
+}
+
+#[test]
+fn error_guidance() {
+    let base = tempfile::tempdir().unwrap();
+    for (verb, text, title) in [
+        ("add", "error: open('file'): Permission denied", "本地"),
+        ("push", "permission denied (publickey)", "SSH"),
+        ("fetch", "Authentication failed", "登录"),
+        (
+            "fetch",
+            "cannot open .git/FETCH_HEAD: permission denied",
+            "本地",
+        ),
+        ("push", "remote: GH006: Protected branch", "受保护"),
+        ("pull", "permission denied", "尚未确定"),
+        ("push", "[rejected] non-fast-forward", "快进"),
+    ] {
+        let result = error::response(
+            error::Error::git(verb, 128, text),
+            &Request::default(),
+            base.path(),
+        );
+        assert!(
+            result["error"].as_str().unwrap().contains(title),
+            "{result}"
+        );
+    }
+}
+
+#[test]
+fn locked_index() {
+    let (base, r) = setup();
+    fs::write(r.root.join(".git/index.lock"), "").unwrap();
+    let e = r.run(&["add", "--", "secret-argument"]).unwrap_err();
+    let result = error::response(e, &Request::default(), base.path());
+    assert!(result["error"].as_str().unwrap().contains("锁定"));
+    assert!(!result.to_string().contains("secret-argument"));
+}
+
+#[test]
+fn redacted_bounded_history() {
+    let base = tempfile::tempdir().unwrap();
+    let folder = base.path().join("Logs");
+    fs::create_dir(&folder).unwrap();
+    let path = folder.join("git-errors.json");
+    fs::write(&path, serde_json::to_vec(&vec![json!({}); 50]).unwrap()).unwrap();
+    let text="Authentication failed for https://name:SECRET@example.org/a?key=SECRET\nAuthorization: Bearer SECRET\ntoken=SECRET";
+    error::response(
+        error::Error::git("push", 128, text),
+        &Request::default(),
+        base.path(),
+    );
+    let logs = error::list(base.path());
+    assert_eq!(logs.len(), 50);
+    assert_eq!(logs[0]["code"], 128);
+    assert!(!fs::read_to_string(path).unwrap().contains("SECRET"));
+}

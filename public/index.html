@@ -5,13 +5,19 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>GitLoom</title>
 <link rel="icon" href="/logo.svg">
+<link rel="stylesheet" href="/vendor/xterm.css">
 <link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/workspace.css">
 </head>
 <body>
 <div id="app"><div class="loading"><img src="/logo.svg" width="44">GitLoom<span>正在检测本机 Git…</span></div></div>
 <dialog id="modal"></dialog>
+<dialog id="terminal" aria-label="Git 终端"></dialog>
+<dialog id="lessons" aria-label="练习教程"></dialog>
 <dialog id="diagnostic" aria-labelledby="diagnostic-title"></dialog>
 <div role="status" id="toast" hidden></div>
+<script src="/vendor/xterm.js"></script>
+<script src="/vendor/addon-fit.js"></script>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

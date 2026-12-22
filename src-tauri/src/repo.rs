@@ -1,0 +1,522 @@
+use crate::{error::Result, process::Repo, Request};
+use serde::Serialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+
+fn check(ok: bool, message: &str) -> Result<()> {
+    if ok {
+        Ok(())
+    } else {
+        Err(message.into())
+    }
+}
+pub fn valid_id(id: &str) -> bool {
+    matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit())
+}
+fn valid_path(s: &str) -> bool {
+    !s.contains(['\\', ':', '\0']) && s.split('/').all(|c| !matches!(c, "" | "." | ".."))
+}
+
+#[derive(Serialize)]
+struct File {
+    name: String,
+    x: char,
+    y: char,
+    conflict: bool,
+}
+
+impl Repo {
+    fn status(&self) -> Result<Vec<File>> {
+        let raw = self.run(&["status", "--porcelain=v1", "-z", "--no-renames", "-uall"])?;
+        Ok(raw
+            .split_terminator('\0')
+            .filter_map(|r| {
+                let name = r.get(3..)?.to_owned();
+                let x = r.as_bytes()[0] as char;
+                let y = r.as_bytes()[1] as char;
+                Some(File {
+                    name,
+                    x,
+                    y,
+                    conflict: matches!(&r[..2], "DD" | "AU" | "UD" | "UA" | "DU" | "AA" | "UU"),
+                })
+            })
+            .collect())
+    }
+    fn index(&self) -> Result<String> {
+        Ok(format!(
+            "{:x}",
+            Sha256::digest(self.run(&["ls-files", "--stage", "-z"])?)
+        ))
+    }
+    fn head(&self) -> Result<(String, String)> {
+        let branch = self.run(&["symbolic-ref", "-q", "HEAD"]).or_else(|e| {
+            if e.code == 1 {
+                Ok(String::new())
+            } else {
+                Err(e)
+            }
+        })?;
+        let id = self
+            .run(&["rev-parse", "--verify", "-q", "HEAD"])
+            .or_else(|e| {
+                if e.code == 1 {
+                    Ok(String::new())
+                } else {
+                    Err(e)
+                }
+            })?;
+        Ok((
+            branch.trim().trim_start_matches("refs/heads/").into(),
+            id.trim().into(),
+        ))
+    }
+    pub fn snapshot(&self, q: &Request) -> Result<Value> {
+        let (branch, head) = self.head()?;
+        let index = self.index()?;
+        let files = self.status()?;
+        let raw = self.run(&[
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(refname)%09%(objectname)%09%(*objectname)%09%(upstream:short)%09%(symref)%09%(upstream)%09%(upstream:remotename)%09%(upstream:remoteref)",
+            "refs/heads",
+            "refs/remotes",
+            "refs/tags",
+        ])?;
+        let mut tracking = "";
+        let known: std::collections::HashSet<_> = raw
+            .lines()
+            .filter_map(|s| s.split_once('\t').map(|(name, _)| name))
+            .collect();
+        let mut refs = Vec::new();
+        for line in raw.lines() {
+            let fields: Vec<_> = line.split('\t').collect();
+            if fields.len() != 8 || !fields[4].is_empty() {
+                continue;
+            }
+            let r = fields[0];
+            let Some((kind, name)) = r.trim_start_matches("refs/").split_once('/') else {
+                continue;
+            };
+            if kind == "heads" && name == branch {
+                tracking = fields[3]
+            }
+            let gone = kind == "heads"
+                && fields[5].starts_with("refs/remotes/")
+                && !known.contains(fields[5]);
+            refs.push(
+                json!({"ref":r,"name":name,"kind":kind,"upstream":fields[3],"gone":gone,
+                "upstreamRef":fields[5],"upstreamRemote":fields[6],"upstreamBranch":fields[7],
+                "id":if fields[2].is_empty(){fields[1]}else{fields[2]}}),
+            );
+        }
+        let counts = if tracking.is_empty() {
+            vec![0, 0]
+        } else {
+            self.run(&["rev-list", "--left-right", "--count", "HEAD...@{u}"])
+                .unwrap_or_default()
+                .split_whitespace()
+                .filter_map(|n| n.parse::<u64>().ok())
+                .collect()
+        };
+        let limit = q.limit.unwrap_or(150);
+        check((1..=3000).contains(&limit), "提交数量超出范围")?;
+        let limit = limit.to_string();
+        let mut args = vec![
+            "log",
+            "--date-order",
+            "-n",
+            &limit,
+            "--format=%H%x09%P%x09%ct%x09%an%x09%s",
+        ];
+        if q.filter.is_empty() {
+            if !head.is_empty() {
+                args.push("HEAD")
+            }
+            args.extend(["--branches", "--tags", "--remotes"]);
+        } else {
+            check(
+                refs.iter().any(|r| r["ref"] == q.filter),
+                "这个引用已不存在，请重新打开仓库",
+            )?;
+            args.push(&q.filter)
+        }
+        args.push("--");
+        let history:Vec<_>=self.run(&args)?.lines().filter_map(|s|{
+            let mut f=s.splitn(5,'\t');
+            let (id,parents,t,author,title)=(f.next()?,f.next()?,f.next()?,f.next()?,f.next()?);
+            Some(json!({"id":id,"parents":parents.split_whitespace().collect::<Vec<_>>(),"time":t.parse::<i64>().ok()?,"author":author,"title":title}))
+        }).collect();
+        let stashes:Vec<_>=self.run(&["stash","list","--no-show-signature","--format=%H%x09%ct%x09%P%x09%gs"])?.lines().enumerate().filter_map(|(slot,s)|{
+            let mut f=s.splitn(4,'\t');
+            let (id,t,parents,title)=(f.next()?,f.next()?,f.next()?,f.next()?);
+            Some(json!({"slot":slot,"id":id,"time":t.parse::<i64>().ok()?,"extra":parents.split_whitespace().nth(2),"title":title}))
+        }).collect();
+        let remote = self.run(&["remote"])?;
+        let remotes: Vec<_> = remote.lines().collect();
+        let config = |key| {
+            self.run(&["config", key])
+                .unwrap_or_default()
+                .trim()
+                .to_owned()
+        };
+        Ok(
+            json!({"cwd":self.root,"name":self.root.file_name().unwrap_or_default().to_string_lossy(),
+            "index":index,"files":files,"branch":branch,"tracking":tracking,"counts":counts,
+            "user":config("user.name"),"email":config("user.email"),"refs":refs,"history":history,
+            "head":head,"remotes":remotes,"stashes":stashes,"windows":true}),
+        )
+    }
+
+    // Compare merges and stashes to their first parent. Root commits have no parent.
+    fn base(&self, id: &str) -> Result<String> {
+        check(valid_id(id), "提交哈希无效")?;
+        let parents = self.run(&["show", "-s", "--format=%P", id])?;
+        Ok(parents
+            .split_whitespace()
+            .next()
+            .unwrap_or("--root")
+            .to_owned())
+    }
+    pub fn files(&self, id: &str) -> Result<Value> {
+        let raw = self.run(&[
+            "diff-tree",
+            "--no-commit-id",
+            "-r",
+            "--no-renames",
+            "-z",
+            "--name-status",
+            &self.base(id)?,
+            id,
+            "--",
+        ])?;
+        let fields: Vec<_> = raw.split_terminator('\0').collect();
+        Ok(Value::Array(
+            fields
+                .chunks_exact(2)
+                .map(|f| json!({"x":f[0],"name":f[1]}))
+                .collect(),
+        ))
+    }
+    pub fn diff(&self, q: &Request) -> Result<String> {
+        check(valid_path(&q.name), "文件路径无效")?;
+        let base;
+        let mut args = if q.id.is_empty() {
+            let f = self
+                .status()?
+                .into_iter()
+                .find(|f| f.name == q.name)
+                .ok_or("文件状态已改变，请刷新")?;
+            if f.x == '?' {
+                return self.new_file(&q.name);
+            }
+            if q.staged {
+                vec!["diff", "--cached"]
+            } else {
+                vec!["diff"]
+            }
+        } else {
+            base = self.base(&q.id)?;
+            vec!["diff-tree", "-p", "-r", &base, &q.id]
+        };
+        args.extend([
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "-U4",
+            "--",
+            &q.name,
+        ]);
+        let raw = self.run(&args)?;
+        if let Some((_, diff)) = raw.split_once("\n@@") {
+            return Ok(format!(
+                "@@{}",
+                diff.chars().take(511998).collect::<String>()
+            ));
+        }
+        Ok(if raw.contains("Binary files") {
+            "Binary files differ"
+        } else {
+            ""
+        }
+        .into())
+    }
+}
+
+impl Repo {
+    fn check_stage(&self, q: &Request) -> Result<()> {
+        let group = q.action.ends_with("Group");
+        let add = q.action.starts_with("stage");
+        let all = group && q.name == ".";
+        check(all || valid_path(&q.name), "文件路径无效")?;
+        let prefix = format!("{}/", q.name);
+        let files = self.status()?;
+        let mut selected = files.iter().filter(|f| {
+            all || if group {
+                f.name.starts_with(&prefix)
+            } else {
+                f.name == q.name
+            }
+        });
+        check(
+            !selected.clone().any(|f| f.conflict),
+            "所选范围包含冲突，请先解决冲突，或单独暂存其他文件。",
+        )?;
+        check(
+            selected.any(|f| {
+                if add {
+                    f.y != ' '
+                } else {
+                    !matches!(f.x, ' ' | '?')
+                }
+            }),
+            "文件状态已变化，请刷新后重试。",
+        )?;
+        check(q.index == self.index()?, "暂存区已变化，请刷新后重试。")?;
+        Ok(())
+    }
+
+    fn delete_branch(&self, q: &Request, reference: &str) -> Result<Value> {
+        check(
+            !q.branch.is_empty() && !q.head.is_empty(),
+            "请先切换到要保留的本地分支。",
+        )?;
+        check(q.name != q.branch, "不能删除当前分支，请先切换分支。")?;
+        check(valid_id(&q.id), "目标分支提交无效。")?;
+        let oid = self
+            .run(&["show-ref", "--hash", "--verify", reference])
+            .unwrap_or_default();
+        check(
+            oid.trim() == q.id,
+            "目标分支已变化或不存在，请刷新后重新确认。",
+        )?;
+        if q.action == "previewDelete" {
+            let count = self.run(&[
+                "rev-list",
+                "--count",
+                &format!("{}..{}", q.head, q.id),
+                "--",
+            ])?;
+            return Ok(json!(count
+                .trim()
+                .parse::<u64>()
+                .map_err(|_| "无法读取提交数")?));
+        }
+        let force = q.action == "forceDeleteBranch";
+        if force {
+            check(
+                q.confirmation == q.id[..7],
+                "请输入目标分支的 7 位提交哈希。",
+            )?;
+        } else {
+            // branch -d can compare the upstream instead of HEAD.
+            check(
+                self.run(&["merge-base", "--is-ancestor", &q.id, &q.head])
+                    .is_ok(),
+                &format!(
+                    "无法确认该分支已合入 {}，未删除。请先检查提交历史。",
+                    q.branch
+                ),
+            )?;
+        }
+        check(
+            !self
+                .run(&["worktree", "list", "--porcelain", "-z"])?
+                .split('\0')
+                .any(|line| line.strip_prefix("branch ") == Some(reference)),
+            "该分支正被其他工作区使用，无法删除。",
+        )?;
+        Ok(json!(true))
+    }
+
+    fn verify_remote_start(&self, q: &Request) -> Result<()> {
+        check(
+            q.source.starts_with("refs/remotes/") && valid_id(&q.id),
+            "请选择远程分支。",
+        )?;
+        self.run(&["check-ref-format", &q.source])?;
+        let current = self.run(&["show-ref", "--hash", "--verify", &q.source])?;
+        check(
+            current.trim() == q.id,
+            "远程分支已移动，请刷新后重新确认起点。",
+        )
+    }
+
+    fn verify_local(&self, q: &Request) -> Result<()> {
+        check(
+            !q.name.is_empty() && !q.name.starts_with('-'),
+            "请输入有效的本地分支名。",
+        )?;
+        let local = format!("refs/heads/{}", q.name);
+        self.run(&["check-ref-format", &local])?;
+        let info = self.run(&[
+            "for-each-ref",
+            "--format=%(objectname)%09%(upstream)",
+            &local,
+        ])?;
+        let (id, upstream) = info
+            .trim_end_matches(['\r', '\n'])
+            .split_once('\t')
+            .ok_or("本地分支已不存在。")?;
+        check(upstream == q.upstream, "上游已变化，请刷新后重新确认。")?;
+        if q.action == "push" {
+            check(id == q.id, "待推送的本地分支已变化，请重新确认。")?;
+        }
+        Ok(())
+    }
+
+    pub fn validate(&self, q: &Request) -> Result<Value> {
+        if matches!(q.action.as_str(), "refresh" | "tracking") {
+            return Ok(json!(true));
+        }
+        let (branch, head) = self.head()?;
+        check(
+            q.head == head && branch == q.branch,
+            "当前分支已变化，请刷新后重试",
+        )?;
+        let action = q.action.as_str();
+        let name = q.name.as_str();
+        let msg = q.message.trim();
+        match action {
+            "stage" | "unstage" | "stageGroup" | "unstageGroup" => self.check_stage(q)?,
+            "commit" => {
+                check(!branch.is_empty(), "当前处于分离状态，请先新建分支。")?;
+                check(!msg.is_empty(), "请填写提交说明")?;
+                check(!self.status()?.iter().any(|f| f.conflict), "请先解决冲突")?;
+                check(
+                    q.index == self.index()?,
+                    "暂存区已变化，请刷新后重新确认本次提交。",
+                )?;
+            }
+            "identity" => {
+                check(
+                    !name.trim().is_empty() && q.email.contains('@'),
+                    "请输入姓名和邮箱",
+                )?;
+            }
+            "setUpstream" | "unsetUpstream" => {
+                self.verify_local(q)?;
+                if action == "setUpstream" {
+                    self.verify_remote_start(q)?;
+                } else {
+                    check(!q.upstream.is_empty(), "该分支未设置上游。")?;
+                }
+            }
+            "createFrom" | "create" | "switch" | "merge" | "deleteBranch" | "forceDeleteBranch"
+            | "previewDelete" => {
+                check(
+                    !name.is_empty() && !name.starts_with('-') && !name.contains("@{"),
+                    "分支名称无效",
+                )?;
+                let r = format!("refs/heads/{name}");
+                self.run(&["check-ref-format", &r])?;
+                match action {
+                    "create" => {}
+                    "createFrom" => {
+                        self.verify_remote_start(q)?;
+                        check(
+                            self.status()?.is_empty(),
+                            "请先提交或贮藏工作区改动，再从远程分支创建。",
+                        )?;
+                    }
+                    "switch" | "merge" => {
+                        self.run(&["show-ref", "--verify", &r])?;
+                        check(
+                            self.status()?.is_empty(),
+                            "请先提交或贮藏工作区改动，再切换或合并分支。",
+                        )?;
+                    }
+                    _ => return self.delete_branch(q, &r),
+                }
+            }
+            "stash" => {
+                check(
+                    self.status()?.iter().any(|f| !q.tracked_only || f.x != '?'),
+                    "没有符合条件的改动可贮藏。",
+                )?;
+                check(q.index == self.index()?, "暂存区已变化，请刷新后重试。")?;
+            }
+            "apply" | "pop" | "dropStash" | "stashBranch" | "clearStashes" => {
+                // Stash selectors shift whenever another client adds or drops an entry.
+                let raw = self.run(&["stash", "list", "--no-show-signature", "--format=%H"])?;
+                let ids: Vec<_> = raw.lines().collect();
+                let stale = "贮藏列表已变化，请刷新后重新选择。";
+                if action == "clearStashes" {
+                    check(!ids.is_empty() && ids == q.stash_ids, stale)?;
+                    check(q.confirmation == "清空", "请先输入「清空」确认。")?;
+                } else {
+                    check(
+                        valid_id(&q.id)
+                            && q.slot.and_then(|i| ids.get(i).copied()) == Some(q.id.as_str()),
+                        stale,
+                    )?;
+                    if action != "dropStash" {
+                        check(
+                            self.status()?.is_empty(),
+                            "请先提交或贮藏当前改动，再恢复贮藏。",
+                        )?;
+                    }
+                    if action == "stashBranch" {
+                        check(
+                            !name.is_empty() && !name.starts_with('-') && !name.contains("@{"),
+                            "请填写有效的新分支名称。",
+                        )?;
+                        self.run(&["check-ref-format", "--branch", name])?;
+                    }
+                }
+            }
+            "fetch" | "pull" | "push" => {
+                let remote = &q.remote;
+                check(
+                    !remote.starts_with('-') && self.run(&["remote"])?.lines().any(|r| r == remote),
+                    "请先配置远程仓库",
+                )?;
+                if action != "fetch" {
+                    if action == "push" && !name.is_empty() {
+                        self.verify_local(q)?;
+                    } else {
+                        check(
+                            !branch.is_empty() && !head.is_empty(),
+                            "请先在本地分支创建提交",
+                        )?;
+                    }
+                    if !q.source.is_empty() {
+                        check(q.source.starts_with("refs/heads/"), "目标不是远程分支。")?;
+                        self.run(&["check-ref-format", &q.source])?;
+                        let selected = if action == "push" && !name.is_empty() {
+                            name
+                        } else {
+                            &branch
+                        };
+                        let mapping = self.run(&[
+                            "for-each-ref",
+                            "--format=%(upstream:remotename)%09%(upstream:remoteref)",
+                            &format!("refs/heads/{selected}"),
+                        ])?;
+                        check(
+                            mapping.trim_end() == format!("{}\t{}", remote, q.source),
+                            "上游已变化，请刷新后重新选择。",
+                        )?;
+                    }
+                    if action == "pull" {
+                        check(self.status()?.is_empty(), "请先提交或贮藏工作区改动。")?;
+                    }
+                }
+            }
+            "manual" => {}
+            _ => return Err("未知操作".into()),
+        }
+        Ok(json!(true))
+    }
+
+    #[cfg(test)]
+    pub fn change(&self, q: &Request) -> Result<Value> {
+        let result = self.validate(q)?;
+        if q.action != "previewDelete" {
+            for args in crate::terminal::commands(q)? {
+                self.run(&args.iter().map(String::as_str).collect::<Vec<_>>())?;
+            }
+        }
+        Ok(result)
+    }
+}

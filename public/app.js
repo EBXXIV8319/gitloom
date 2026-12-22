@@ -1,3 +1,7 @@
+import {createTerminal} from './terminal.js'
+import {createGuide} from './guide.js'
+import {createBranches} from './branches.js'
+
 const $ = s => document.querySelector(s)
 const app = $('#app'), modal = $('#modal')
 const esc = value => String(value ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
@@ -13,7 +17,8 @@ document.documentElement.dataset.theme=theme
 const recent = () => JSON.parse(localStorage.recent || '[]')
 const branchName = () => repo.branch || repo.head.slice(0,7) || '未创建分支'
 const entries = () => state.view==='stash' ? repo.stashes : repo.history
-const selected = () => entries().find(c=>c.id===state.selected)
+const entryKey = c => c.slot===undefined?c.id:c.slot+':'+c.id
+const selected = () => entries().find(c=>entryKey(c)===state.selected)
 const stageable = () => repo.files.filter(f=>f.y!==' ')
 const staged = () => repo.files.filter(f=>![' ','?'].includes(f.x))
 
@@ -24,7 +29,7 @@ function toast(msg) {
   timer=setTimeout(()=>$('#toast').hidden=true,3600)
 }
 async function api(op, data={}) {
-  const result=await window.gitloom.request({cwd:repo?.cwd,op,...data})
+  const result=await window.__TAURI__.core.invoke('repository',{payload:{cwd:repo?.cwd,op,...data}})
   if (result.error) throw Object.assign(Error(result.error),{diagnostic:result.diagnostic})
   return result.data
 }
@@ -83,6 +88,7 @@ function graph(history) {
   }
   return {chart, width:Math.min(205,Math.max(104,width*20+29))}
 }
+const goneBadge=r=>r.gone?`<small class="gone" title="上游跟踪记录 ${esc(r.upstream)} 已不存在">远端已删除</small>`:''
 function sidebar() {
   const nav=(view,icon,label,count)=>button(view,icon,label,'nav '+(state.view===view?'active':''),label+(count?`<small>${count}</small>`:''))
   function group(kind,label,icon) {
@@ -91,7 +97,7 @@ function sidebar() {
     return `<section><div class="group"><button data-act="fold" data-kind="${kind}">${ico(localStorage[kind]?'chevron-right':'chevron-down',14)}${label}</button>${kind==='heads'?button('create','plus','新建分支'):''}</div>
     ${localStorage[kind]?'':rows.map(r=>{
       const active=kind==='heads'&&r.name===repo.branch
-      return `<button class="ref ${active?'current':''}" data-act="ref" data-i="${r.i}" title="${esc(r.name)}">${ico(icon,16)}<span>${esc(r.name)}</span>${active?ico('check',15):''}</button>`
+      return `<button class="ref ${active?'current':''}" data-act="ref" data-i="${r.i}" ${kind==='tags'?'':'aria-haspopup="menu"'} title="${esc(r.name)}">${ico(icon,16)}<span>${esc(r.name)}</span>${goneBadge(r)}${active?ico('check',15):''}</button>`
     }).join('') || '<p class="muted">暂无</p>'}</section>`
   }
   return `<div class="brand"><img src="/logo.svg" width="32">GitLoom${button('sidebar','panel-left','收起侧栏')}</div>
@@ -106,6 +112,7 @@ function toolbar() {
     ${button('open','folder-git-2','打开仓库 · '+repo.cwd,'selector',`<strong>${esc(repo.name)}</strong>${ico('chevron-down',14)}`)}
     <i></i>${button('branches','git-branch','切换分支','selector branch',`<strong>${esc(branchName())}</strong>${ico('chevron-down',14)}`)}
     <div class="spacer"></div>
+    ${button('lessons','book-open','练习教程','','<span>教程</span>')}${button('terminal','terminal','Git 终端','','<span>终端</span>')}<i></i>
     ${sync('fetch','cloud-download','抓取','更新远程分支记录')}${sync('pull','arrow-down','拉取','接收远程更新',repo.counts[1])}${sync('push','arrow-up','推送','将提交发送到远程',repo.counts[0])}
     <i></i>${button('refresh','refresh-cw','刷新仓库')}${button('theme',theme==='dark'?'sun':'moon','切换主题')}`
 }
@@ -113,9 +120,10 @@ function render() {
   const scroll=$('nav')?.scrollTop || 0
   document.title=repo.name+' · GitLoom'
   app.innerHTML=`<aside>${sidebar()}</aside><div class="shade" data-act="sidebar"></div>
-  <main><header>${toolbar()}</header><article></article></main>
+  <main><header>${toolbar()}</header><div id="coach"></div><article></article></main>
   <footer>${ico('git-branch',14)}${esc(branchName())}<i></i>${ico('circle-check',14)}${repo.files.length?repo.files.length+' 个文件有改动':'工作区干净'}<div class="spacer"></div>${demo===repo.cwd?'练习仓库':'本地仓库'}<i></i>${ico('user-round',14)}${esc(repo.user || '未设置身份')}</footer>`
   $('nav').scrollTop=scroll
+  guide.render()
   if(state.view==='work') work()
   else history()
 }
@@ -123,7 +131,15 @@ function history() {
   const stash=state.view==='stash'
   $('article').className=state.expanded?'expanded':''
   $('article').innerHTML=`<div class="timeline">
-  <div class="bar"><h1>${stash?'贮藏区':'提交历史'}</h1><div class="spacer"></div>
+  <div class="bar ${stash?'stash-bar':''}"><h1>${stash?'贮藏区':'提交历史'}</h1>
+  ${stash?`<div class="stash-tools">
+    ${button('put','plus','新建贮藏','','新建')}
+    ${button('apply','undo-2','恢复并保留贮藏','','恢复')}
+    ${button('pop','arrow-down-to-line','恢复成功后移除贮藏','','恢复并移除')}
+    ${button('stashBranch','git-branch','恢复到新分支','','新分支')}
+    ${button('dropStash','trash-2','删除选中的贮藏','danger','删除')}
+    ${button('clearStashes','archive','清空全部贮藏','danger','清空')}
+  </div>`:''}<div class="spacer"></div>
   <label class="search">${ico('search',16)}<input type="search" id="query" placeholder="${innerWidth<760?'搜索':stash?'搜索贮藏':'搜索提交、作者或哈希'}" value="${esc(state.query)}"></label>
   ${stash?'':`<label class="filter">${ico('git-branch',16)}<select aria-label="筛选分支" id="filter"><option value="">所有分支</option>${repo.refs.map(r=>`<option value="${esc(r.ref)}" ${state.filter===r.ref?'selected':''}>${esc(r.name)}</option>`).join('')}</select>${ico('chevron-down',14)}</label>`}</div>
   <div id="rows"></div></div><div id="details"></div>`
@@ -131,11 +147,14 @@ function history() {
 }
 function drawRows() {
   const q=state.query.toLowerCase(), stash=state.view==='stash'
-  const rows=entries().filter(c=>[c.title,c.author,c.id].join(' ').toLowerCase().includes(q))
+  const rows=entries().filter(c=>[c.title,c.author,c.id,stash?'stash@{'+c.slot+'}':''].join(' ').toLowerCase().includes(q))
   const {chart,width}=graph(stash?[]:repo.history)
   $('#rows').style.setProperty('--lanes', (q||stash?52:width)+'px')
-  if(!rows.some(c=>c.id===state.selected)) state.selected=rows[0]?.id || ''
-  $('#rows').innerHTML=`<div class="tr th"><span>图谱</span><span>${stash?'贮藏说明':'提交信息'}</span><span>作者</span><span>提交时间</span><span>哈希</span></div>`+
+  if(!rows.some(c=>entryKey(c)===state.selected)) state.selected=rows.length?entryKey(rows[0]):''
+  if(stash)document.querySelectorAll('.stash-tools button').forEach(el=>{
+    el.disabled=el.dataset.act==='put'?!repo.files.length||!repo.head:!rows.length
+  })
+  $('#rows').innerHTML=`<div class="tr th"><span>${stash?'编号':'图谱'}</span><span>${stash?'贮藏说明':'提交信息'}</span><span>作者</span><span>${stash?'贮藏时间':'提交时间'}</span><span>哈希</span></div>`+
   rows.map(c=>{
     const g=chart.get(c.id)
     const refs=repo.refs.filter(r=>r.id===c.id)
@@ -143,8 +162,8 @@ function drawRows() {
       const tag=r.kind==='tags',color=tag?'#c08016':g?.color
       return `<span class="badge" style="--badge:${color}">${ico(tag?'tag':r.kind==='remotes'?'cloud':'git-branch',13)}${esc(r.name)}</span>`
     }).join('')
-    return `<button class="tr row ${state.selected===c.id?'selected':''}" data-act="select" data-id="${c.id}">
-    <span class="graph">${q||stash?ico(stash?'archive':'git-commit-horizontal'):`<svg width="${width}" height="42">${g.svg}</svg>`}</span>
+    return `<button class="tr row ${state.selected===entryKey(c)?'selected':''}" data-act="select" data-id="${entryKey(c)}" ${stash?`data-slot="${c.slot}" aria-haspopup="menu"`:''}>
+    <span class="graph">${stash?`<code>stash@{${c.slot}}</code>`:q?ico('git-commit-horizontal'):`<svg width="${width}" height="42">${g.svg}</svg>`}</span>
     <span class="title" title="${esc(c.title)}">${badges}<span>${esc(c.title)}</span></span>
     <span class="author">${c.author?avatar(c.author):''}<span>${esc(c.author || '本地')}</span></span>
     <time title="${new Date(c.time*1000).toLocaleString()}">${age(c.time)}</time><code>${c.id.slice(0,7)}</code></button>`
@@ -152,12 +171,44 @@ function drawRows() {
   (!stash&&repo.history.length===state.limit&&state.limit<3000?button('more','chevron-down','加载更多','more','加载更多'):'')
   details()
 }
+function selectRow(row){
+  state.selected=row.dataset.id
+  $('.row.selected')?.classList.remove('selected')
+  row.classList.add('selected')
+  return details()
+}
+function stashMenu(row){
+  selectRow(row)
+  const c=selected()
+  const item=(act,icon,label,cls='')=>button(act,icon,label,'option '+cls,label)
+  return `<div class="menu-title">${ico('archive')}<strong>stash@{${c.slot}}</strong></div>
+    <div class="menu-sub">${esc(c.title)}</div><hr>
+    ${item('apply','undo-2','恢复并保留…')}${item('pop','arrow-down-to-line','恢复并移除…')}
+    ${item('stashBranch','git-branch','恢复到新分支…')}${item('copy','copy','复制完整哈希')}<hr>
+    ${item('dropStash','trash-2','删除此贮藏…','danger')}`
+}
+function askStash(action){
+  const c=selected()
+  if(!c||state.view!=='stash')throw Error('请先选择一条贮藏。')
+  const [title,description]={
+    apply:['恢复并保留','将改动应用到 '+branchName()+'，保留这条贮藏。'],
+    pop:['恢复并移除','将改动应用到 '+branchName()+'，仅在恢复成功后移除贮藏。发生冲突时贮藏会保留。'],
+    stashBranch:['恢复到新分支','从贮藏时的提交新建并切换分支，恢复工作区和暂存区。成功后移除这条贮藏。'],
+    dropStash:['删除贮藏','只删除这条贮藏，不修改工作区。未另行保存的改动可能丢失。']
+  }[action]
+  const restore=['apply','pop'].includes(action)
+  const options=restore?'<label class="prune-option"><input type="checkbox" id="restoreIndex">同时恢复原暂存状态</label>':
+    action==='stashBranch'?field('rescueBranch','新分支名称','','rescue/work'):''
+  dialog(title,`<p><strong>stash@{${c.slot}}</strong> · <code>${c.id.slice(0,7)}</code><br>${esc(c.title)}</p>
+    <p class="${action==='dropStash'?'warning':''}">${esc(description)}</p>${options}`,'confirmStash','预览命令')
+  $('#modal [data-act=confirmStash]').stashRequest={action,id:c.id,slot:c.slot}
+}
 async function details() {
   const token=++seq
   const c=selected()
   if(!c) { $('#details').innerHTML='';return }
   $('#details').innerHTML=`<div id="files"><div class="summary"><strong title="${esc(c.title)}">${esc(c.title)}</strong>
-  <div>${c.author?avatar(c.author):''}${esc(c.author)} <code>${c.id.slice(0,7)}</code>${button('copy','copy','复制完整哈希')}${state.view==='stash'?button('apply','undo-2','恢复贮藏','','恢复'):''}</div></div>
+  <div>${c.author?avatar(c.author):''}${esc(c.author)} <code>${c.id.slice(0,7)}</code>${button('copy','copy','复制完整哈希')}</div></div>
   <div id="list"></div></div><div id="diff"></div>`
   try {
     const files=await api('files',{id:c.id})
@@ -270,7 +321,7 @@ function showDiff() {
 }
 async function preview() {
   const token=++seq
-  const id=state.view==='work'?'':listing.find(f=>f.name===state.file)?.source || state.selected
+  const id=state.view==='work'?'':listing.find(f=>f.name===state.file)?.source || selected()?.id
   if(!state.file) { $('#diff').innerHTML=empty(id?'本次提交没有文件变更':'工作区干净','circle-check');return }
   $('#diff').innerHTML=''
   try {
@@ -340,8 +391,9 @@ function reset() {
   Object.assign(state,{selected:'',file:'',filter:'',query:'',limit:150,expanded:false})
   app.classList.remove('drawer')
 }
-async function open(cwd, op='open') {
-  const result=await api(op,{cwd})
+async function open(cwd, op='open', restoring=false) {
+  const result=await api(op,{cwd,restoring})
+  if(op!=='demo')guide.stop()
   foldedFolders.clear()
   repo=result
   windows=result.windows
@@ -361,20 +413,35 @@ async function refresh() {
   if($('#rows'))$('#rows').scrollTop=top
   if($('.working #list'))$('#list').scrollTop=fileTop
 }
-async function mutate(action, data={},message='操作完成') {
-  await api('change',{action,head:repo.head,branch:repo.branch,index:repo.index,...data})
+const terminal=createTerminal({api,ico,esc,context:()=>repo,complete,showLogs})
+const branches=createBranches({context:()=>repo,button,ico,esc,dialog,field,stashMenu})
+const guide=createGuide({ico,esc,button,context:()=>({repo,demo}),open,preview:(...args)=>terminal.preview(...args),
+  navigate:view=>{reset();state.view=view;render()},run,openDialog})
+function mutate(action,data={},message='操作完成'){
+  return terminal.preview(action,data,message)
+}
+async function complete({action,data,message},ok) {
+  if(action==='fetch' && state.filter.startsWith('refs/remotes/'+data.remote+'/'))reset()
+  if(!ok){
+    if(action!=='init')await refresh()
+    return
+  }
   modal.close()
+  if(action==='init')return open(data.name)
+  if(action==='manual')reset()
   if(['deleteBranch','forceDeleteBranch'].includes(action) && state.filter==='refs/heads/'+data.name) reset()
-  if(['commit','create','switch','merge','pull'].includes(action)) {
+  if(['commit','create','createFrom','switch','merge','pull'].includes(action)) {
     reset()
     state.view='history'
     if(action==='commit') draft=''
   }
-  if(action==='apply'||action==='stash') { reset();state.view='work' }
+  if(['apply','pop','stashBranch'].includes(action)) { reset();state.view='work' }
+  if(action==='stash'||action==='clearStashes')reset()
   await refresh()
-  toast(message)
+  guide.completed(action,data)
+  if(message)toast(message)
 }
-let target, syncAction, gitInfo
+let target, gitInfo
 
 function setupGit(info) {
   gitInfo=info
@@ -397,16 +464,36 @@ function setupGit(info) {
 
 async function enterGit() {
   await api('useGit')
-  app.innerHTML='<div class="loading"><img src="/logo.svg" width="44">GitLoom<span>正在打开练习仓库…</span></div>'
-  try { await open('','demo') }
+  app.innerHTML='<div class="loading"><img src="/logo.svg" width="44">GitLoom<span>正在打开仓库…</span></div>'
+  const last=await api('resume')
+  if(last){
+    try {await open(last,'open',true);return}
+    catch {
+      await open('','demo',true)
+      openDialog()
+      $('#path').value=last
+      $('.error').hidden=false
+      $('.error').textContent='上次的仓库无法打开，请检查路径或选择其他仓库。'
+      return
+    }
+  }
+  try {
+    await open('','demo')
+    if(last===null)guide.start()
+  }
   catch(e) { setupGit(gitInfo);throw e }
 }
 
 async function act(action,el) {
   const index=Number(el.dataset.i)
+  const ref=repo?.refs[index]
+  const current=repo?.refs.find(r=>r.kind==='heads'&&r.name===repo.branch)
+  if(el.dataset.branchMenu)target=ref.name
   const row=el.closest('.file')
   const val=key=>$('#'+key).value.trim()
   switch(action) {
+    case 'terminal':return terminal.manual()
+    case 'lessons':return guide.menu()
     case 'logs':return showLogs(await api('logs'))
     case 'closeLog':return diagnostic.close()
     case 'copyLog':
@@ -448,14 +535,14 @@ async function act(action,el) {
       if(!target) throw Error('请先选择一个已存在的文件夹。')
       dialog('初始化 Git 仓库',`<p>将在 ${esc(target)} 创建 .git 目录。已有文件不会自动提交。</p>`,'initialize','初始化')
       break
-    case 'initialize': return open(target,'init')
+    case 'initialize': return mutate('init',{name:target},'已初始化仓库')
     case 'identity':
       dialog('仓库设置',`<p>${esc(repo.cwd)}</p>${field('name','提交者姓名',repo.user)}${field('email','提交者邮箱',repo.email)}<p>仅在当前仓库中使用此身份。</p>
         <h3>GitLoom 使用的 Git</h3><p id="current-git">${esc(gitInfo.file)}</p>
         ${button('chooseGit','folder-open','更换所有仓库使用的 Git','','更换 git.exe')}`,'save','保存')
       break
     case 'save':return mutate('identity',{name:val('name'),email:val('email')},'提交身份已更新')
-    case 'refresh': await refresh();toast('仓库已刷新');break
+    case 'refresh': return mutate('refresh',{},'仓库已刷新')
     case 'history':case 'stash':case 'work':
       reset();state.view=action;await refresh();break
     case 'fold': {
@@ -464,18 +551,36 @@ async function act(action,el) {
       $('aside').innerHTML=sidebar()
       break
     }
+    case 'refHistory':
+      reset();state.view='history';state.filter=ref.ref
+      return refresh()
+    case 'independent':case 'tracked':return branches.createFrom(ref,action==='tracked')
+    case 'createFrom':return mutate(action,{name:val('name'),source:ref.ref,id:ref.id,track:$('#track').checked},'已创建并切换分支')
+    case 'tracking':return mutate(action,{},'')
+    case 'chooseUpstream':return branches.chooseUpstream(ref)
+    case 'trackCurrent':return branches.chooseUpstream(current,ref)
+    case 'setUpstream': {
+      const remote=repo.refs[Number(val('upstream'))]
+      return mutate(action,{name:ref.name,source:remote.ref,id:remote.id,upstream:ref.upstreamRef},'已设置上游 '+remote.name)
+    }
+    case 'unsetUpstream':return mutate(action,{name:ref.name,upstream:ref.upstreamRef},'已取消上游跟踪')
     case 'branches':
-      dialog('切换分支',repo.refs.map((r,i)=>r.kind==='heads'?`<button type="button" class="option" data-act="ref" data-i="${i}">${ico('git-branch')}${esc(r.name)}${r.name===repo.branch?ico('check'):''}</button>`:'').join('')+button('create','plus','新建分支','option','新建分支'))
+      dialog('切换分支',repo.refs.map((r,i)=>r.kind==='heads'?`<button type="button" class="option" data-act="ref" data-i="${i}">${ico('git-branch')}<span>${esc(r.name)}</span>${goneBadge(r)}${r.name===repo.branch?ico('check'):''}</button>`:'').join('')+button('create','plus','新建分支','option','新建分支'))
       break
     case 'ref': {
       const r=repo.refs[index]
+      if(r.kind==='heads' && r.name===repo.branch && r.gone){
+        target=r.name
+        dialog(r.name,`<p>上游 ${esc(r.upstream)} 的跟踪记录已不存在。当前本地分支已保留，如需删除，请先切换到其他分支。</p>${button('filterBy','history','仅查看历史','option','仅查看历史')}${button('branches','git-branch','切换分支','option','切换分支…')}`)
+        break
+      }
       if(r.kind!=='heads'||r.name===repo.branch) {
         reset();state.view='history';state.filter=r.ref
         modal.close()
         return refresh()
       }
       target=r.name
-      dialog(r.name,`<p>当前分支：${esc(branchName())}</p>${button('filterBy','history','仅查看历史','option','仅查看历史')}${button('switch','git-branch','切换到该分支','option','切换到该分支')}${button('merging','git-merge','快进合并','option','合并到当前分支…')}
+      dialog(r.name,`${r.gone?`<p>上游 ${esc(r.upstream)} 的跟踪记录已不存在。本地分支及提交已保留。</p>`:''}<p>当前分支：${esc(branchName())}</p>${button('filterBy','history','仅查看历史','option','仅查看历史')}${button('switch','git-branch','切换到该分支','option','切换到该分支')}${button('merging','git-merge','快进合并','option','合并到当前分支…')}
         ${button('askDeleteBranch','trash-2','删除本地分支','option danger','删除本地分支…')}`)
       break
     }
@@ -541,30 +646,57 @@ async function act(action,el) {
     case 'commit':
       if(!draft.trim())throw Error('请先填写提交说明。')
       if(!repo.email||!repo.user) return act('identity',el)
-      dialog('确认本地提交',`<p>分支：${esc(branchName())} · ${esc(repo.user)}</p><p>${esc(draft)}</p>${staged().map(f=>'<p>'+esc(f.name)+'</p>').join('')}`,'confirmCommit','提交 '+staged().length+' 个文件')
-      break
-    case 'confirmCommit':return mutate('commit',{message:draft},'本地提交已完成')
+      return mutate('commit',{message:draft},'本地提交已完成')
     case 'put':
       if(!repo.files.length||!repo.head)throw Error('创建首次提交后，有未提交改动时才能贮藏。')
-      dialog('贮藏改动',`<p>暂时收起当前改动，包括未跟踪文件，工作区回到上次提交的状态。</p>${field('message','备注（可选）')}`,'saveStash','确认贮藏')
+      dialog('贮藏改动',`${field('message','备注（可选）')}<label class="prune-option"><input type="checkbox" id="includeUntracked" checked>包括未跟踪文件</label>`,'saveStash','预览命令')
       break
-    case 'saveStash':return mutate('stash',{message:val('message')},'已贮藏改动')
-    case 'apply':dialog('恢复贮藏','<p>将改动应用到当前工作区，并保留贮藏副本。不同分支可能产生冲突。</p>','restore','确认恢复');break
-    case 'restore':return mutate('apply',{id:state.selected},'已恢复改动')
-    case 'fetch':case 'pull':case 'push': {
-      if(!repo.remotes.length)throw Error('当前仓库尚未关联远程地址。')
-      syncAction=action
-      const [label,explain]={fetch:['抓取','仅更新远程分支记录，不修改工作区。'],pull:['拉取','从远程同名分支快进更新本地文件。'],push:['推送','把本地提交发送到远程同名分支，并设置上游关联。']}[action]
-      dialog(label,`<p>${explain}</p><p>当前分支：${esc(branchName())}</p><label class="field">远程仓库<select id="remote">${repo.remotes.map(r=>'<option>'+esc(r)+'</option>').join('')}</select></label>`,'sync','确认'+label)
+    case 'saveStash':return mutate('stash',{message:val('message'),tracked_only:!$('#includeUntracked').checked},'已贮藏改动')
+    case 'apply':case 'pop':case 'stashBranch':case 'dropStash':return askStash(action)
+    case 'confirmStash':{
+      const {action:operation,id,slot}=el.stashRequest
+      const name=operation==='stashBranch'?val('rescueBranch'):''
+      if(operation==='stashBranch'&&!name)throw Error('请填写新分支名称。')
+      return mutate(operation,{id,slot,name,restore_index:Boolean($('#restoreIndex')?.checked)},operation==='dropStash'?'已删除所选贮藏':'已恢复改动')
+    }
+    case 'clearStashes':{
+      dialog('清空全部贮藏？',`<p class="warning">将删除本仓库全部 ${repo.stashes.length} 条贮藏，包括搜索结果以外的记录。此操作无法直接撤销。</p>
+        ${field('confirmClear','输入「清空」确认')}`,'confirmClear','预览清空命令')
+      const confirm=$('#modal [data-act=confirmClear]')
+      confirm.disabled=true
+      $('#confirmClear').oninput=()=>{confirm.disabled=val('confirmClear')!=='清空'}
       break
     }
-    case 'sync':return mutate(syncAction,{remote:val('remote')},'同步操作完成')
-    case 'select':
-      state.selected=el.dataset.id
-      $('.row.selected')?.classList.remove('selected')
-      el.classList.add('selected')
-      return details()
-    case 'copy':await api('copy',{id:state.selected});toast('完整哈希已复制');break
+    case 'confirmClear':return mutate('clearStashes',{confirmation:val('confirmClear'),stash_ids:repo.stashes.map(c=>c.id)},'已清空贮藏区')
+    case 'pull':case 'push':case 'publish':return branches.sync(action==='publish'?ref:current,action==='pull',action==='publish')
+    case 'confirmSync': {
+      const request=el.request()
+      return mutate(request.action,request.data,'同步操作完成')
+    }
+    case 'fetch': {
+      if(!repo.remotes.length)throw Error('当前仓库尚未关联远程地址。')
+      const preferred=ref?branches.remoteOf(ref):current?.upstreamRemote
+      dialog('抓取',`<p>仅更新远程分支记录，不修改工作区。</p><p>当前分支：${esc(branchName())}</p>
+        <label class="field">远程仓库<select id="remote">${repo.remotes.map(r=>`<option ${r===preferred?'selected':''}>${esc(r)}</option>`).join('')}</select></label>
+        <label class="prune-option"><input type="checkbox" id="prune" checked>清理远端已删除的分支</label>
+        <p>仅清理本地的远程跟踪记录，保留本地分支和标签。</p>`,'sync','预览抓取')
+      break
+    }
+    case 'sync': {
+      const remote=val('remote')
+      const prune=$('#prune').checked
+      const controls=[el,$('#prune'),$('#remote')]
+      controls.forEach(node=>node.disabled=true)
+      el.textContent=prune?'检查远端中…':'准备中…'
+      try {await mutate('fetch',{remote,prune},'')}
+      finally {
+        controls.forEach(node=>node.disabled=false)
+        el.textContent='预览抓取'
+      }
+      break
+    }
+    case 'select':return selectRow(el)
+    case 'copy':await api('copy',{id:selected().id});toast('完整哈希已复制');break
     case 'expand':
       state.expanded=!state.expanded
       $('article').classList.toggle('expanded')
@@ -598,7 +730,7 @@ document.addEventListener('change',e=>{
   })
 })
 document.addEventListener('keydown',e=>{
-  if(modal.open || diagnostic.open || busy || !repo)return
+  if($('dialog[open]') || busy || !repo)return
   if(e.ctrlKey && e.key.toLowerCase()==='o') { e.preventDefault();openDialog() }
   if(e.key==='F5') { e.preventDefault();run(refresh) }
 })
@@ -606,7 +738,7 @@ run(async()=>{
   try {
     const {info,remembered}=await api('detectGit')
     gitInfo=info
-    if(remembered) return enterGit()
+    if(remembered||info?.supported) return enterGit()
     setupGit(info)
   } catch(e) { setupGit(null);throw e }
 })

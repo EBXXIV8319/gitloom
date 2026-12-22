@@ -1,0 +1,348 @@
+#![windows_subsystem = "windows"]
+
+mod error;
+mod fetch;
+mod practice;
+mod process;
+mod repo;
+mod terminal;
+#[cfg(test)]
+mod tests;
+
+use error::Result;
+use process::{Installation, Repo};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{
+    env, fs,
+    path::PathBuf,
+    process::Command,
+    sync::{Arc, Mutex},
+};
+use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
+
+#[derive(Default, Deserialize, Clone)]
+#[serde(default)]
+struct Request {
+    op: String,
+    cwd: PathBuf,
+    action: String,
+    name: String,
+    id: String,
+    head: String,
+    branch: String,
+    index: String,
+    staged: bool,
+    slot: Option<usize>,
+    stash_ids: Vec<String>,
+    restore_index: bool,
+    tracked_only: bool,
+    filter: String,
+    limit: Option<u32>,
+    message: String,
+    email: String,
+    remote: String,
+    source: String,
+    track: bool,
+    upstream: String,
+    prune: bool,
+    confirmation: String,
+    text: String,
+    ticket: u64,
+    restoring: bool,
+    cols: u16,
+    rows: u16,
+}
+
+#[derive(Default)]
+struct Desktop {
+    data: PathBuf,
+    candidate: Option<Installation>,
+    git: Option<PathBuf>,
+    current: Option<PathBuf>,
+    serial: u64,
+    pending: Option<terminal::Plan>,
+    running: Option<terminal::Running>,
+}
+
+fn open_external(path: impl AsRef<std::ffi::OsStr>) -> Result<()> {
+    let explorer =
+        PathBuf::from(env::var_os("WINDIR").ok_or("找不到 Windows 目录")?).join("explorer.exe");
+    Command::new(explorer).arg(path).spawn()?;
+    Ok(())
+}
+
+impl Desktop {
+    fn session(&mut self, q: &Request) -> Result<Value> {
+        let running = self
+            .running
+            .as_mut()
+            .filter(|p| p.ticket == q.ticket)
+            .ok_or("终端会话已结束")?;
+        if q.op != "poll" {
+            running.control(q)?;
+            return Ok(Value::Null);
+        }
+        let (bytes, status) = running.poll();
+        let Some(result) = status else {
+            return Ok(json!({"bytes":bytes}));
+        };
+        let done = self.running.take().unwrap();
+        let code = result?;
+        let diagnostic = if code != 0 && code != 130 && !done.manual {
+            let context = Request {
+                action: done.action.clone(),
+                ..Default::default()
+            };
+            error::response(done.failure(code), &context, &self.data)["diagnostic"].clone()
+        } else {
+            Value::Null
+        };
+        let changes = done.fetch.map(|snapshot| snapshot.changes().ok());
+        Ok(json!({"bytes":bytes,"code":code,"diagnostic":diagnostic,"changes":changes}))
+    }
+
+    fn handle(&mut self, q: &Request) -> Result<Value> {
+        let saved = self.data.join("git-path.txt");
+        if matches!(q.op.as_str(), "input" | "resize" | "stop" | "poll") {
+            return self.session(q);
+        }
+        if self.running.is_some() {
+            return Err("请先结束当前命令。".into());
+        }
+        match q.op.as_str() {
+            "detectGit" => {
+                let preferred = PathBuf::from(fs::read_to_string(saved).unwrap_or_default().trim());
+                self.candidate = process::detect(&preferred);
+                let remembered = self
+                    .candidate
+                    .as_ref()
+                    .is_some_and(|i| i.supported && i.file == preferred);
+                return Ok(json!({"info":self.candidate,"remembered":remembered}));
+            }
+            "chooseGit" => {
+                let Some(file) = rfd::FileDialog::new()
+                    .set_title("选择可信的 git.exe")
+                    .add_filter("Git", &["exe"])
+                    .pick_file()
+                else {
+                    return Ok(Value::Null);
+                };
+                let info =
+                    process::probe(file).ok_or("所选文件不是可用的 git.exe，请检查文件和版本。")?;
+                self.candidate = Some(info);
+                return Ok(json!(self.candidate));
+            }
+            "installGit" => {
+                open_external("https://git-scm.com/install/windows")?;
+                return Ok(json!(true));
+            }
+            "useGit" => {
+                let git = self
+                    .candidate
+                    .as_ref()
+                    .filter(|i| i.supported)
+                    .ok_or("请先检测 Git。")?;
+                fs::write(saved, git.file.to_string_lossy().as_bytes())?;
+                self.git = Some(git.file.clone());
+                return Ok(json!(true));
+            }
+            "browse" => {
+                return Ok(json!(rfd::FileDialog::new()
+                    .set_title("选择本地项目")
+                    .pick_folder()
+                    .unwrap_or_default()))
+            }
+            "logs" => return Ok(json!(error::list(&self.data))),
+            "logFolder" => {
+                open_external(self.data.join("Logs"))?;
+                return Ok(json!(true));
+            }
+            "copyLog" | "copy" => {
+                let text = if q.op == "copyLog" {
+                    q.text.chars().take(12000).collect::<String>()
+                } else if repo::valid_id(&q.id) {
+                    q.id.clone()
+                } else {
+                    return Err("提交哈希无效".into());
+                };
+                clipboard_win::set_clipboard_string(&text).map_err(|_| "无法访问剪贴板")?;
+                return Ok(json!(true));
+            }
+            _ => {}
+        }
+        let exe = self.git.as_ref().ok_or("请先选择可用的 Git。")?;
+        let last = self.data.join("last-repo.json");
+        if q.op == "resume" {
+            let value = fs::read(last)
+                .ok()
+                .and_then(|s| serde_json::from_slice::<String>(&s).ok());
+            return Ok(json!(value));
+        }
+        if matches!(q.op.as_str(), "open" | "demo") {
+            let repo = if q.op == "demo" {
+                practice::open(&self.data, exe)?
+            } else {
+                Repo::open(exe, &q.cwd, false)?
+            };
+            if q.restoring && q.op == "open" && repo.root != q.cwd {
+                return Err("上次打开的目录已不再是独立仓库。".into());
+            }
+            let result = repo.snapshot(q)?;
+            let path = if q.op == "demo" {
+                String::new()
+            } else {
+                repo.root.to_string_lossy().into_owned()
+            };
+            if !q.restoring {
+                fs::write(last, serde_json::to_vec(&path).unwrap())?;
+            }
+            self.pending = None;
+            self.current = Some(repo.root);
+            return Ok(result);
+        }
+        if self.current.as_ref() != Some(&q.cwd) {
+            return Err("请重新打开仓库".into());
+        }
+        let repo = Repo {
+            exe: exe.clone(),
+            root: q.cwd.clone(),
+        };
+        match q.op.as_str() {
+            "prepare" => {
+                self.pending = None;
+                let mut repo = repo;
+                if q.action == "init" {
+                    let directory = PathBuf::from(&q.name);
+                    if !directory.is_absolute() || !directory.is_dir() {
+                        return Err("请选择已存在的文件夹。".into());
+                    }
+                    repo.root = dunce::canonicalize(directory)?;
+                }
+                let stale = if q.action == "fetch" && q.prune {
+                    repo.validate(q)?;
+                    repo.preview_prune(&q.remote)?
+                } else {
+                    Vec::new()
+                };
+                self.serial += 1;
+                let plan = terminal::Plan {
+                    stale,
+                    commands: terminal::commands(q)?,
+                    request: q.clone(),
+                    repo,
+                    ticket: self.serial,
+                };
+                let preview = plan.preview();
+                self.pending = Some(plan);
+                Ok(preview)
+            }
+            "cancel" => {
+                if self.pending.as_ref().is_some_and(|p| p.ticket == q.ticket) {
+                    self.pending = None
+                }
+                Ok(Value::Null)
+            }
+            "execute" => {
+                let plan = self
+                    .pending
+                    .take()
+                    .filter(|p| p.ticket == q.ticket && p.repo.exe == *exe)
+                    .ok_or("预览已过期，请重新确认命令。")?;
+                self.running = Some(plan.start(terminal::size(q))?);
+                Ok(Value::Null)
+            }
+            "catalog" => {
+                let list = repo.run(&["--list-cmds=main,others,alias"])?;
+                Ok(json!(list.lines().collect::<Vec<_>>()))
+            }
+            "state" => repo.snapshot(q),
+            "files" => repo.files(&q.id),
+            "diff" => repo.diff(q).map(Value::String),
+            "change" if q.action == "previewDelete" => repo.validate(q),
+            _ => Err("未知操作".into()),
+        }
+    }
+}
+
+type Session = Arc<Mutex<Desktop>>;
+
+// Run blocking Git and native dialogs outside WebView2's UI thread. Serialize index writes.
+#[tauri::command]
+async fn repository(
+    payload: Request,
+    state: tauri::State<'_, Session>,
+) -> std::result::Result<Value, String> {
+    let session = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut app = session.lock().unwrap_or_else(|e| e.into_inner());
+        match app.handle(&payload) {
+            Ok(value) => json!({"data":value}),
+            Err(e) => error::response(e, &payload, &app.data),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+fn start() -> std::result::Result<(), Box<dyn std::error::Error>> {
+    let data = env::current_exe()?
+        .parent()
+        .ok_or("找不到程序目录")?
+        .join("Data");
+    fs::create_dir_all(data.join("Logs"))?;
+    let profile = data.join("WebView2");
+    fs::create_dir_all(&profile)?;
+    let session: Session = Arc::new(Mutex::new(Desktop {
+        data,
+        ..Default::default()
+    }));
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.unminimize();
+                let _ = win.set_focus();
+            }
+        }))
+        .manage(session)
+        .invoke_handler(tauri::generate_handler![repository])
+        .setup(move |app| {
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("GitLoom")
+                .inner_size(1360., 860.)
+                .min_inner_size(850., 580.)
+                .center()
+                .data_directory(profile)
+                .on_navigation(|url| {
+                    matches!(url.scheme(), "http" | "https")
+                        && url.host_str() == Some("tauri.localhost")
+                })
+                .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+                .on_document_title_changed(|window, title| {
+                    let _ = window.set_title(&title);
+                })
+                .build()?;
+            Ok(())
+        })
+        .run(tauri::generate_context!())?;
+    Ok(())
+}
+
+fn main() {
+    if tauri::webview_version().is_err() {
+        let choice=rfd::MessageDialog::new().set_title("GitLoom")
+            .set_description("未检测到 Microsoft Edge WebView2 运行时。是否打开微软官方下载页面？安装完成后请重新启动 GitLoom。")
+            .set_buttons(rfd::MessageButtons::YesNo).show();
+        if choice == rfd::MessageDialogResult::Yes {
+            let _ = open_external("https://developer.microsoft.com/microsoft-edge/webview2/");
+        }
+        return;
+    }
+    if let Err(e) = start() {
+        rfd::MessageDialog::new()
+            .set_title("GitLoom")
+            .set_level(rfd::MessageLevel::Error)
+            .set_description(format!("启动失败，请检查程序所在目录是否可写。\n{e}"))
+            .show();
+    }
+}
