@@ -105,7 +105,22 @@ pub fn commands(q: &Request) -> Result<Commands> {
             &q.remote,
         ]],
         "fetch" => vec![vec!["fetch", "--no-prune", &q.remote]],
-        "push" => vec![vec!["push", "-u", &q.remote, &dest]],
+        "push" if q.track => vec![vec!["push", "-u", &q.remote, &dest]],
+        "push" => vec![vec!["push", &q.remote, &dest]],
+        "resolve" => vec![vec![literal, "add", "-A", "--", name]],
+        "continueOp" | "abortOp" => {
+            if !matches!(
+                q.operation.as_str(),
+                "merge" | "rebase" | "cherry-pick" | "revert"
+            ) {
+                return Err("当前没有可继续或中止的操作。".into());
+            }
+            if q.action == "abortOp" {
+                vec![vec![&q.operation, "--abort"]]
+            } else {
+                vec![vec!["-c", "core.editor=true", &q.operation, "--continue"]]
+            }
+        }
         "pull" => vec![vec!["pull", "--ff-only", &q.remote, destination]],
         _ => return Err("未知操作".into()),
     };

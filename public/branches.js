@@ -1,4 +1,4 @@
-export function createBranches({context,button,ico,esc,dialog,field,stashMenu}) {
+export function createBranches({context,button,ico,esc,dialog,field,stashMenu,api}) {
   const menu=document.createElement('div')
   menu.id='branch-menu'
   menu.setAttribute('role','menu')
@@ -113,19 +113,22 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu}) 
     $('#modal [data-act=setUpstream]').dataset.i=refs.indexOf(local)
   }
 
-  function sync(local,pull,publish){
+  async function sync(local,pull,publish){
     const repo=context()
     if(!local)throw Error('请先切换到已有提交的本地分支。')
     if(!repo.remotes.length)throw Error('当前仓库尚未关联远程地址。')
+    const action=pull?'pull':'push'
+    const {pushRemote,routes}=await api('syncInfo',{name:local.name,action})
     const upstream=local.upstreamRemote
     const available=!publish&&!local.gone&&repo.remotes.includes(upstream)&&local.upstreamBranch.startsWith('refs/heads/')
     const same=local.upstreamBranch==='refs/heads/'+local.name
     const options=repo.remotes.map(remote=>({remote,branch:local.name,source:''}))
-    const preferred=repo.remotes.includes(upstream)?upstream:repo.remotes.includes('origin')?'origin':repo.remotes[0]
+    const fallback=repo.remotes.includes('origin')?'origin':repo.remotes.length===1?repo.remotes[0]:''
+    const preferred=(!pull&&pushRemote)||(repo.remotes.includes(upstream)?upstream:fallback)
     let selected=options.findIndex(o=>o.remote===preferred)
     if(available){
       const target={remote:upstream,source:local.upstreamBranch,branch:local.upstreamBranch.slice(11),tracked:true}
-      if(same)options[selected]=target
+      if(same)options[repo.remotes.indexOf(upstream)]=target
       else {
         options.push(target)
         if(pull)selected=options.length-1
@@ -133,25 +136,40 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu}) 
     }
     const title=pull?'拉取':publish?'推送并跟踪同名分支':'推送'
     dialog(title,`<p>本地分支：<strong>${esc(local.name)}</strong><br>当前上游：${esc(local.upstream||'未设置')}${local.gone?'（远端已删除）':''}</p>
-      <label class="field">${pull?'拉取来源':'推送目标'}<select id="syncTarget">${options.map((o,i)=>
+      <label class="field">${pull?'拉取来源':'推送目标'}<select id="syncTarget">${selected<0?'<option value="" selected disabled>请选择远程目标</option>':''}${options.map((o,i)=>
         `<option value="${i}" ${i===selected?'selected':''}>${esc(o.remote+'/'+o.branch)}${o.tracked?'（当前上游）':''}</option>`).join('')}</select></label>
+      ${pull?'':`<label class="prune-option"><input type="checkbox" id="setTracking" ${publish||!local.upstreamRef?'checked':''}>推送成功后将目标设为上游</label>`}
       <p id="syncHint"></p>`,'confirmSync','预览'+(pull?'拉取':'推送'))
     const select=$('#syncTarget')
+    const tracking=$('#setTracking')
+    const confirm=$('#modal [data-act=confirmSync]')
+    const shared=dest=>!pull && (dest.branch!==local.name || dest.remote==='upstream' ||
+      (repo.remotes.length>1 && (dest.remote===upstream || dest.remote!==(pushRemote||fallback))) ||
+      ['main','master','develop'].includes(dest.branch))
     const update=()=>{
       const dest=options[select.value]
       const hint=$('#syncHint')
-      const changing=local.upstreamRef&&!dest.tracked&&local.upstreamRef!=='refs/remotes/'+dest.remote+'/'+dest.branch
-      hint.className=!pull&&(changing||dest.branch!==local.name)?'warning':''
+      confirm.disabled=!dest || !routes[dest.remote] || (!pull && routes[dest.remote].count!==1)
+      if(confirm.disabled){
+        hint.className='warning'
+        hint.textContent=!dest?'未找到可用的默认目标，请明确选择。':'目标地址不可用或包含多个推送地址，请检查远程配置。'
+        return
+      }
+      const target=dest.remote+'/'+dest.branch
+      const changing=tracking?.checked && !dest.tracked
+      hint.className=shared(dest)||changing?'warning':''
       hint.textContent=pull?'仅快进更新当前分支，不改变跟踪关系。':
-        dest.branch!==local.name?'即将推送到不同名的上游分支，请确认这不是共享分支。':
-        changing?'推送成功后，上游将从 '+local.upstream+' 改为 '+dest.remote+'/'+dest.branch+'。':
-        '推送成功后将跟踪 '+dest.remote+'/'+dest.branch+'。'
+        (shared(dest)?'可能是团队仓库或不同名分支，请核对目标。\n':'')+
+        (changing?'上游：'+(local.upstream||'未设置')+' → '+target:'上游保持不变：'+(local.upstream||'未设置'))
     }
     select.onchange=update
+    if(tracking)tracking.onchange=update
     update()
-    $('#modal [data-act=confirmSync]').request=()=>{
-      const {remote,source}=options[select.value]
-      return {action:pull?'pull':'push',data:{remote,source,...(pull?{}:{name:local.name,id:local.id,upstream:local.upstreamRef})}}
+    confirm.request=()=>{
+      const dest=options[select.value]
+      const {remote,source}=dest
+      return {action,data:{remote,source,name:local.name,id:local.id,upstream:local.upstreamRef,
+        route:routes[remote].token,track:!!tracking?.checked,shared:shared(dest),syncHint:$('#syncHint').textContent}}
     }
   }
   return {createFrom,chooseUpstream,sync,remoteOf,hide}

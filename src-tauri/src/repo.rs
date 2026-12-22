@@ -13,7 +13,7 @@ fn check(ok: bool, message: &str) -> Result<()> {
 pub fn valid_id(id: &str) -> bool {
     matches!(id.len(), 40 | 64) && id.bytes().all(|b| b.is_ascii_hexdigit())
 }
-fn valid_path(s: &str) -> bool {
+pub(crate) fn valid_path(s: &str) -> bool {
     !s.contains(['\\', ':', '\0']) && s.split('/').all(|c| !matches!(c, "" | "." | ".."))
 }
 
@@ -71,6 +71,44 @@ impl Repo {
             id.trim().into(),
         ))
     }
+    pub fn sync_info(&self, q: &Request) -> Result<Value> {
+        let push = q.action == "push";
+        check(push || q.action == "pull", "同步操作无效")?;
+        self.run(&["check-ref-format", &format!("refs/heads/{}", q.name)])?;
+        let read = |key: &str| -> Result<Option<String>> {
+            match self.run(&["config", "--get", key]) {
+                Ok(value) => Ok(Some(value.trim_end().to_owned())),
+                Err(e) if e.code == 1 => Ok(None),
+                Err(e) => Err(e),
+            }
+        };
+        let branch_remote = read(&format!("branch.{}.pushRemote", q.name))?;
+        let default_remote = read("remote.pushDefault")?;
+        let mut routes = serde_json::Map::new();
+        for remote in self
+            .run(&["remote"])?
+            .lines()
+            .filter(|r| !r.starts_with('-'))
+        {
+            let mut args = vec!["remote", "get-url"];
+            if push {
+                args.push("--push");
+            }
+            args.extend(["--all", remote]);
+            let addresses = self.run(&args)?;
+            // Bind a preview to the actual URL(s) without returning credentials to the UI.
+            let token = format!(
+                "{:x}",
+                Sha256::digest(format!("{branch_remote:?}:{default_remote:?}:{addresses}"))
+            );
+            routes.insert(
+                remote.into(),
+                json!({"token":token,"count":addresses.lines().count()}),
+            );
+        }
+        Ok(json!({"pushRemote":branch_remote.or(default_remote),"routes":routes}))
+    }
+
     pub fn snapshot(&self, q: &Request) -> Result<Value> {
         let (branch, head) = self.head()?;
         let index = self.index()?;
@@ -164,7 +202,7 @@ impl Repo {
             json!({"cwd":self.root,"name":self.root.file_name().unwrap_or_default().to_string_lossy(),
             "index":index,"files":files,"branch":branch,"tracking":tracking,"counts":counts,
             "user":config("user.name"),"email":config("user.email"),"refs":refs,"history":history,
-            "head":head,"remotes":remotes,"stashes":stashes,"windows":true}),
+            "head":head,"remotes":remotes,"stashes":stashes,"windows":true,"operation":self.operation()?}),
         )
     }
 
@@ -378,6 +416,37 @@ impl Repo {
         let name = q.name.as_str();
         let msg = q.message.trim();
         match action {
+            "resolve" | "continueOp" | "abortOp" => {
+                check(
+                    q.operation == self.operation()? && q.index == self.index()?,
+                    "操作或暂存区已变化，请刷新后重新确认。",
+                )?;
+                if action == "resolve" {
+                    let state = self.inspect_conflict(q)?;
+                    check(
+                        state["markers"] == false,
+                        "仍有冲突标记，请编辑并保存后再试。",
+                    )?;
+                    check(
+                        state["state"] == q.file_state,
+                        "文件内容已变化，请重新检查后再标记。",
+                    )?;
+                } else {
+                    check(
+                        matches!(
+                            q.operation.as_str(),
+                            "merge" | "rebase" | "cherry-pick" | "revert"
+                        ),
+                        "没有可继续或中止的操作。",
+                    )?;
+                    if action == "continueOp" {
+                        check(
+                            !self.status()?.iter().any(|f| f.conflict),
+                            "请先解决全部冲突。",
+                        )?;
+                    }
+                }
+            }
             "stage" | "unstage" | "stageGroup" | "unstageGroup" => self.check_stage(q)?,
             "commit" => {
                 check(!branch.is_empty(), "当前处于分离状态，请先新建分支。")?;
@@ -480,9 +549,24 @@ impl Repo {
                             "请先在本地分支创建提交",
                         )?;
                     }
+                    if !name.is_empty() {
+                        let info = self.sync_info(q)?;
+                        check(
+                            info["routes"][remote]["token"] == q.route,
+                            "远程地址或推送配置已变化，请重新预览。",
+                        )?;
+                        if action == "push" {
+                            check(
+                                info["routes"][remote]["count"] == 1,
+                                "此远程配置了多个推送地址。请先核对配置，再通过终端执行。",
+                            )?;
+                        }
+                    }
                     if !q.source.is_empty() {
                         check(q.source.starts_with("refs/heads/"), "目标不是远程分支。")?;
                         self.run(&["check-ref-format", &q.source])?;
+                    }
+                    if action == "pull" && !q.source.is_empty() {
                         let selected = if action == "push" && !name.is_empty() {
                             name
                         } else {

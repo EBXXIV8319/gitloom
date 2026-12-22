@@ -19,8 +19,10 @@ const branchName = () => repo.branch || repo.head.slice(0,7) || '未创建分支
 const entries = () => state.view==='stash' ? repo.stashes : repo.history
 const entryKey = c => c.slot===undefined?c.id:c.slot+':'+c.id
 const selected = () => entries().find(c=>entryKey(c)===state.selected)
-const stageable = () => repo.files.filter(f=>f.y!==' ')
-const staged = () => repo.files.filter(f=>![' ','?'].includes(f.x))
+const conflicts = () => repo.files.filter(f=>f.conflict)
+const stageable = () => repo.files.filter(f=>!f.conflict&&f.y!==' ')
+const staged = () => repo.files.filter(f=>!f.conflict&&![' ','?'].includes(f.x))
+const operationLabel = () => ({merge:'合并',rebase:'变基','cherry-pick':'拣选提交',revert:'撤销提交'})[repo.operation]
 
 function toast(msg) {
   clearTimeout(timer)
@@ -229,7 +231,8 @@ function fileRow(f, stagedFile=false, depth=0) {
   const active=f.name===state.file&&(!work||stagedFile===state.staged)
   return `<div class="file ${active?'picked':''}" style="--depth:${Math.min(depth,8)}" data-name="${esc(f.name)}" data-staged="${stagedFile}">
     <button title="${esc(f.name)}" data-act="file">${ico('file-code-2',16)}<span>${esc(work?f.name.split('/').pop():f.name)}</span><b class="s${status}">${status}</b></button>
-    ${work&&!f.conflict?button(stagedFile?'unstage':'stage',stagedFile?'minus':'plus',stagedFile?'取消暂存':'加入本次提交'):''}</div>`
+    ${work&&f.conflict?button('editConflict','file-text','使用记事本编辑')+button('resolve','check','标记已解决'):
+      work?button(stagedFile?'unstage':'stage',stagedFile?'minus':'plus',stagedFile?'取消暂存':'加入本次提交'):''}</div>`
 }
 function fileList() {
   $('#list').innerHTML=`<h3>变更文件 <small>${listing.length}</small></h3>`+listing.map(f=>fileRow(f)).join('')
@@ -266,20 +269,33 @@ function workTree(files,ready) {
     return html+node.files.map(f=>fileRow(f,ready,depth)).join('')
   }
   return `<h3 data-name=".">${ready?'已暂存 · 本次提交':'未暂存'} <small>${files.length}</small>
-    ${files.length?button(group,icon,label,'bulk',label):''}</h3>`+rows(root,'',0)
+    ${files.length&&!conflicts().length?button(group,icon,label,'bulk',label):''}</h3>`+rows(root,'',0)
+}
+function workingList(){
+  const unresolved=conflicts()
+  const problem=unresolved.length?`<h3 class="unmerged">${ico('circle-alert',16)}待解决冲突 <small>${unresolved.length}</small></h3>${unresolved.map(f=>fileRow(f)).join('')}`:''
+  return problem+workTree(stageable(),false)+workTree(staged(),true)
+}
+function operationPanel(count){
+  const label=operationLabel()
+  if(!label)return count?'<div class="op-panel">文件冲突 · 无可中止的操作<p>若为贮藏恢复冲突，贮藏副本仍保留。解决后请正常提交。</p></div>':''
+  return `<div class="op-panel"><strong>${label}进行中 · ${count?'剩余 '+count+' 个冲突':'无未解决冲突'}</strong>
+    <div><button class="primary" data-act="continueOp" ${count?'disabled':''}>${ico('play',15)}继续${label}</button>
+    ${button('abortOp','square','中止'+label,'danger','中止')}</div></div>`
 }
 function work() {
-  const ready=staged(), pending=stageable()
+  const unresolved=conflicts(), ready=staged(), pending=[...unresolved,...stageable()]
   if(!(state.staged?ready:pending).some(f=>f.name===state.file)) {
     state.staged=!pending.length
     state.file=(pending[0]||ready[0])?.name || ''
   }
   $('article').className='working '+(state.expanded?'expanded':'')
   $('article').innerHTML=`<div id="files">
-  <div class="bar"><h1>工作区</h1><div class="spacer"></div>${button('put','archive','贮藏当前改动','','贮藏')}</div>
-  <div id="list">${workTree(pending,false)}${workTree(ready,true)}</div>
-  <div class="commit"><textarea placeholder="描述这次改动…" id="draft">${esc(draft)}</textarea>
-  <button class="primary" data-act="commit" ${ready.length?'':'disabled'}>${ico('git-commit-horizontal')}提交到 ${esc(branchName())}</button></div></div>
+  <div class="bar"><h1>工作区</h1><div class="spacer"></div>${repo.operation||unresolved.length?'':button('put','archive','贮藏当前改动','','贮藏')}</div>
+  ${operationPanel(unresolved.length)}
+  <div id="list">${workingList()}</div>
+  ${repo.operation||unresolved.length?'':`<div class="commit"><textarea placeholder="描述这次改动…" id="draft">${esc(draft)}</textarea>
+  <button class="primary" data-act="commit" ${ready.length?'':'disabled'}>${ico('git-commit-horizontal')}提交到 ${esc(branchName())}</button></div>`}</div>
   <div id="diff"></div>`
   preview()
 }
@@ -311,6 +327,12 @@ function diffRows() {
   return html
 }
 function showDiff() {
+  if(state.view==='work'&&conflicts().some(f=>f.name===state.file)){
+    $('#diff').innerHTML=`<div class="diffbar conflict-bar">${ico('circle-alert',16)}<strong title="${esc(state.file)}">${esc(state.file)}</strong><div class="spacer"></div>
+      ${button('editConflict','file-text','使用记事本编辑','','编辑')}${button('resolve','check','标记已解决','primary','标记已解决')}</div>
+      ${raw?`<div class="code"><pre class="conflict-code">${esc(raw)}</pre></div>`:empty('文件已删除或没有文本差异','file-text')}`
+    return
+  }
   const added=raw.match(/^\+/gm)?.length||0, removed=raw.match(/^-/gm)?.length||0
   const noCode=!raw?'没有文本差异':raw.startsWith('Binary files')?'二进制文件':null
   $('#diff').innerHTML=`<div class="diffbar">${ico('file-code-2',16)}<strong title="${esc(state.file)}">${esc(state.file.split('/').pop())}</strong>
@@ -401,7 +423,7 @@ async function open(cwd, op='open', restoring=false) {
   else localStorage.recent=JSON.stringify([repo.cwd,...recent().filter(r=>r!==repo.cwd)].slice(0,5))
   draft=''
   reset()
-  state.view=repo.history.length?'history':'work'
+  state.view=repo.history.length&&!repo.operation&&!conflicts().length?'history':'work'
   modal.close()
   render()
 }
@@ -414,7 +436,7 @@ async function refresh() {
   if($('.working #list'))$('#list').scrollTop=fileTop
 }
 const terminal=createTerminal({api,ico,esc,context:()=>repo,complete,showLogs})
-const branches=createBranches({context:()=>repo,button,ico,esc,dialog,field,stashMenu})
+const branches=createBranches({context:()=>repo,button,ico,esc,dialog,field,stashMenu,api})
 const guide=createGuide({ico,esc,button,context:()=>({repo,demo}),open,preview:(...args)=>terminal.preview(...args),
   navigate:view=>{reset();state.view=view;render()},run,openDialog})
 function mutate(action,data={},message='操作完成'){
@@ -424,6 +446,7 @@ async function complete({action,data,message},ok) {
   if(action==='fetch' && state.filter.startsWith('refs/remotes/'+data.remote+'/'))reset()
   if(!ok){
     if(action!=='init')await refresh()
+    if(repo.operation||conflicts().length){modal.close();reset();state.view='work';render()}
     return
   }
   modal.close()
@@ -437,6 +460,7 @@ async function complete({action,data,message},ok) {
   }
   if(['apply','pop','stashBranch'].includes(action)) { reset();state.view='work' }
   if(action==='stash'||action==='clearStashes')reset()
+  if(['resolve','continueOp','abortOp'].includes(action)){reset();state.view='work'}
   await refresh()
   guide.completed(action,data)
   if(message)toast(message)
@@ -625,6 +649,25 @@ async function act(action,el) {
       dialog('快进合并',`<p>将 ${esc(target)} 合并到 ${esc(repo.branch)}。若双方都有新提交，此操作会停止。</p>`,'merge','合并')
       break
     case 'merge': return mutate('merge',{name:target},'已完成快进合并')
+    case 'editConflict':return api('editConflict',{name:row?.dataset.name||state.file})
+    case 'resolve':{
+      const name=row?.dataset.name||state.file
+      const check=await api('inspectConflict',{name})
+      if(check.markers){
+        dialog('仍有冲突标记',`<p>${esc(name)}</p><p>请删除冲突标记，保存文件后再标记已解决。</p>`)
+        break
+      }
+      dialog('标记已解决',`<p>${esc(name)}</p><p>${check.deleted?'文件已删除，将保留删除结果。':'将暂存磁盘上已保存的文件内容。'}</p>`,'confirmResolve','预览命令')
+      $('#modal [data-act=confirmResolve]').resolution={name,file_state:check.state,operation:repo.operation}
+      break
+    }
+    case 'confirmResolve':return mutate('resolve',el.resolution,'已标记为已解决')
+    case 'continueOp':return mutate(action,{operation:repo.operation,syncHint:'使用 Git 当前的提交说明继续'+operationLabel()+'。'},'已继续'+operationLabel())
+    case 'abortOp':{
+      dialog('中止'+operationLabel()+'？','<p class="warning">将尝试恢复到操作前的状态，冲突处理期间的修改可能丢失。</p>','confirmAbort','预览中止命令')
+      break
+    }
+    case 'confirmAbort':return mutate('abortOp',{operation:repo.operation,syncHint:'中止操作可能丢弃已编辑的冲突解决结果。'},'已中止操作')
     case 'file':
       state.file=row.dataset.name
       state.staged=row.dataset.staged==='true'
@@ -636,7 +679,7 @@ async function act(action,el) {
       if(foldedFolders.has(key))foldedFolders.delete(key)
       else foldedFolders.add(key)
       const list=$('#list'), top=list.scrollTop
-      list.innerHTML=workTree(stageable(),false)+workTree(staged(),true)
+      list.innerHTML=workingList()
       list.scrollTop=top
       return
     }

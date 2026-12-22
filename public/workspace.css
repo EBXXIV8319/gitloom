@@ -60,6 +60,16 @@ main:has(#coach:empty) { grid-template-rows:66px minmax(0,1fr) }
 #branch-menu .option.danger { color:var(--red); margin:0; border:0 }
 #branch-menu hr { border:none; border-top:1px solid var(--line); margin:4px }
 .ref[aria-expanded=true] { background:var(--active) }
+.op-panel { padding:12px 16px; background:var(--sub); border-bottom:1px solid var(--line); font-size:13px }
+.op-panel p { margin:5px 0 0; color:var(--muted) }
+.op-panel>div { display:flex; align-items:center; gap:6px; margin-top:9px }
+.op-panel .danger,.unmerged,.conflict-bar>.icon { color:var(--red) }
+.conflict-bar button { flex:none; font-size:13px; padding:0 8px }
+.conflict-code { white-space:pre; font:13px/1.75 Consolas,"Microsoft YaHei UI",monospace; padding:0 15px }
+.sync-preview { color:#87e4c7; overflow-wrap:anywhere; padding:8px 0; font-size:15px }
+#terminal:not([data-mode=preview]) .sync-preview { display:none }
+#terminal .term-actions span { white-space:pre-line; overflow-wrap:anywhere; min-width:0 }
+#terminal .term-actions .term-warn { color:var(--red) }
 .stash-bar { padding:0 16px; gap:8px }
 .stash-bar h1 { flex:none }
 .stash-tools { display:flex; align-items:center; gap:2px }

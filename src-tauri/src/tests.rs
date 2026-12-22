@@ -24,6 +24,13 @@ fn action(r: &Repo, a: &str, name: &str) -> Request {
     req.name = name.into();
     req.message = "test".into();
     req.remote = "origin".into();
+    req.track = a == "push";
+    if matches!(a, "push" | "pull") && !name.is_empty() {
+        req.route = r.sync_info(&req).unwrap()["routes"]["origin"]["token"]
+            .as_str()
+            .unwrap()
+            .into();
+    }
     req
 }
 fn change(r: &Repo, a: &str, n: &str) {
@@ -345,6 +352,115 @@ fn force_delete_checks_hash_worktrees_and_remote() {
         r.run(&["rev-parse", "origin/backup/test"]).unwrap().trim(),
         old
     );
+}
+
+#[test]
+fn fork_routes_and_unchanged_upstream() {
+    let (_base, r) = setup();
+    initial(&r);
+    for remote in ["origin", "upstream"] {
+        let url = format!("../{remote}.git");
+        r.run(&["init", "--bare", "-b", "main", &url]).unwrap();
+        r.run(&["remote", "add", remote, &url]).unwrap();
+    }
+    r.run(&["push", "upstream", "main:refs/heads/indoor_dev"])
+        .unwrap();
+    r.run(&[
+        "switch",
+        "-c",
+        "feature_a",
+        "--track",
+        "upstream/indoor_dev",
+    ])
+    .unwrap();
+    r.run(&["config", "remote.pushDefault", "upstream"])
+        .unwrap();
+    let mut q = action(&r, "push", "feature_a");
+    assert_eq!(r.sync_info(&q).unwrap()["pushRemote"], "upstream");
+    r.run(&["config", "branch.feature_a.pushRemote", "origin"])
+        .unwrap();
+    q.track = false;
+    q.id = q.head.clone();
+    q.upstream = "refs/remotes/upstream/indoor_dev".into();
+    assert!(r.change(&q).is_err());
+    let info = r.sync_info(&q).unwrap();
+    assert_eq!(info["pushRemote"], "origin");
+    q.route = info["routes"]["origin"]["token"].as_str().unwrap().into();
+    r.change(&q).unwrap();
+    assert_eq!(
+        r.run(&["rev-parse", "--abbrev-ref", "@{u}"])
+            .unwrap()
+            .trim(),
+        "upstream/indoor_dev"
+    );
+    assert_eq!(
+        r.run(&["rev-parse", "origin/feature_a"]).unwrap().trim(),
+        q.id
+    );
+    assert!(r
+        .run(&["ls-remote", "upstream", "refs/heads/feature_a"])
+        .unwrap()
+        .is_empty());
+    r.run(&["remote", "set-url", "--push", "origin", "../upstream.git"])
+        .unwrap();
+    assert!(r.change(&q).is_err());
+}
+
+#[test]
+fn conflicts_require_saved_content_and_support_continue_or_abort() {
+    for op in ["merge", "rebase", "cherry-pick", "stash"] {
+        let (_base, r) = setup();
+        let path = r.root.join("conflict.txt");
+        let commit = |value: &str| {
+            fs::write(&path, value).unwrap();
+            r.run(&["add", "conflict.txt"]).unwrap();
+            r.run(&["commit", "-m", value]).unwrap();
+        };
+        commit("base");
+        r.run(&["switch", "-c", "other"]).unwrap();
+        if op == "stash" {
+            fs::write(&path, "saved").unwrap();
+            r.run(&["stash", "push"]).unwrap();
+        } else {
+            commit("other");
+        }
+        r.run(&["switch", "main"]).unwrap();
+        commit("main");
+        let start = || {
+            assert!(r
+                .run(&[op, if op == "stash" { "apply" } else { "other" }])
+                .is_err())
+        };
+        start();
+        let expected = if op == "stash" { "" } else { op };
+        assert_eq!(r.operation().unwrap(), expected);
+        let mut q = action(&r, "resolve", "conflict.txt");
+        assert!(r.change(&q).is_err());
+        assert!(r.change(&action(&r, "continueOp", "")).is_err());
+        if op != "stash" {
+            change(&r, "abortOp", "");
+            assert_eq!(r.operation().unwrap(), "");
+            start();
+        } else {
+            assert!(r.change(&action(&r, "abortOp", "")).is_err());
+        }
+        fs::write(&path, "resolved").unwrap();
+        q.file_state = r.inspect_conflict(&q).unwrap()["state"]
+            .as_str()
+            .unwrap()
+            .into();
+        fs::write(&path, "changed").unwrap();
+        assert!(r.change(&q).is_err());
+        fs::write(&path, "resolved").unwrap();
+        r.change(&q).unwrap();
+        if op != "stash" {
+            change(&r, "continueOp", "");
+        } else {
+            assert!(!r.run(&["stash", "list"]).unwrap().is_empty());
+        }
+        assert_eq!(r.operation().unwrap(), "");
+        assert!(r.run(&["ls-files", "--unmerged"]).unwrap().is_empty());
+    }
 }
 
 #[test]

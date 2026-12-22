@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod conflict;
 mod error;
 mod fetch;
 mod practice;
@@ -42,6 +43,9 @@ struct Request {
     message: String,
     email: String,
     remote: String,
+    route: String,
+    operation: String,
+    file_state: String,
     source: String,
     track: bool,
     upstream: String,
@@ -257,6 +261,9 @@ impl Desktop {
                 Ok(json!(list.lines().collect::<Vec<_>>()))
             }
             "state" => repo.snapshot(q),
+            "syncInfo" => repo.sync_info(q),
+            "editConflict" => repo.edit_conflict(q),
+            "inspectConflict" => repo.inspect_conflict(q),
             "files" => repo.files(&q.id),
             "diff" => repo.diff(q).map(Value::String),
             "change" if q.action == "previewDelete" => repo.validate(q),

@@ -8,7 +8,7 @@
 
 ## 开始使用
 
-GitLoom 0.5.3 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows ConPTY，请使用 Windows 10 1809 或更新版本的 x64 系统。将 `GitLoom.exe` 放到可写文件夹后双击即可运行。无需 Node.js、浏览器窗口或本地服务器。首次运行会在 EXE 旁创建 `Data`，其中包含 WebView2 配置、日志和练习仓库。缺少 WebView2 时按提示安装 [Microsoft Edge WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
+GitLoom 0.5.4 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows ConPTY，请使用 Windows 10 1809 或更新版本的 x64 系统。将 `GitLoom.exe` 放到可写文件夹后双击即可运行。无需 Node.js、浏览器窗口或本地服务器。首次运行会在 EXE 旁创建 `Data`，其中包含 WebView2 配置、日志和练习仓库。缺少 WebView2 时按提示安装 [Microsoft Edge WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 从 0.3.3 升级时，退出旧版，保留旧目录备份。将旧版 Data 中的 `git-path.txt`、`practice.json`、对应的 `practice-*` 目录和 `Logs` 一起迁移到新版 Data。旧版浏览器缓存无需迁移，主题和最近打开的路径需要重新设置。
 
@@ -36,6 +36,14 @@ GitLoom 0.5.3 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows Co
 3. 右键本地 `feature_a`，选择「推送到同名分支并跟踪」，确认目标是 `origin/feature_a`。推送成功后，它成为默认上游，不会改写 `origin/indoor_dev`。
 4. 右键本地分支可查看全部跟踪关系（`git --no-pager branch -vv`）、设置、更改或取消上游。右键远程分支也可直接将它设为当前分支的上游。修改跟踪关系本身不移动分支、不推送提交。
 
+### Fork 同步与冲突处理
+
+拉取来源、推送目标和上游可以不同。例如 `feature_a` 跟踪 `upstream/indoor_dev`，同时配置 `git config branch.feature_a.pushRemote origin`。点击拉取会选择团队分支，推送则默认选择 `origin/feature_a`。推送远程优先级为分支的 `pushRemote`、`remote.pushDefault`、已有远程上游，最后尝试 origin 或唯一的远程。配置的目标不可用时请手动选择。
+
+普通推送保留现有上游。首次发布或选择「推送到同名分支并跟踪」时默认勾选设置上游，可以取消。终端会显示源和目标；对于同时配置多个推送地址的远程，图形推送会停止，请先核对配置。
+
+工作区把冲突文件单独列出。使用「编辑」打开记事本或用其他编辑器处理，保存后选择「标记已解决」并确认暂存。解决所有文件后，可继续合并、变基或拣选提交，也可中止操作。继续时沿用 Git 的提交说明。中止可能丢弃冲突处理期间的修改。贮藏恢复冲突没有对应的中止命令，请保留贮藏副本，解决后正常提交，不要重复应用。
+
 ### 抓取与清理
 
 「抓取」默认勾选「清理远端已删除的分支」。选择远程后点击「预览抓取」，GitLoom 会连接远端，使用 `git remote prune --dry-run` 列出待清理的跟踪记录。取消预览不会执行抓取。点击「执行」时再次核对清单；如果已变化，请重新预览。完成后终端会显示该远程跟踪记录的新增、更新和清理数量，不含标签和符号引用。
@@ -61,7 +69,7 @@ GitLoom 0.5.3 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows Co
 ## 操作边界
 
 - 仅打开可信仓库，Git 配置、过滤器和钩子可能执行本地程序。系统 Git 会读取当前用户的全局 Git 配置。远程凭据、SSH 密钥和自定义工具不随程序迁移。
-- 抓取更新远程记录，拉取更新当前分支，推送向所选远程发送当前分支的提交并设置上游。拉取优先使用可用的远程上游。推送默认选同名分支，若要推送到不同名上游，需要明确选择该目标；需要事先配置远程和 Git 凭据。
+- 拉取优先使用当前上游，推送优先使用配置的推送远程。操作前请核对终端中的源和目标。
 - 图形按钮只支持快进拉取与合并，不提供强制推送按钮。分支分叉或发生冲突时可在终端使用 Git 命令处理。合并提交的变更以第一父提交为基准。
 - 二进制内容不预览；新文件预览上限 512000 字节，差异最多显示前 512000 个字符。
 
@@ -77,8 +85,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --release --locked
 ```
 
 - 脚本使用 Cargo 直接编译，并用系统的 `tar.exe` 打包。无需 npm、Tauri CLI 或额外的前端构建步骤。
-- `-SideBySide` 保留旧版，输出到 `dist\0.5.3\GitLoom\GitLoom.exe`；不带参数时输出到 `dist\GitLoom\GitLoom.exe`。构建前请退出目标目录中的程序。
-- 发布包为 `dist\GitLoom-0.5.3-win-x64-portable.zip`，仅含 EXE、说明和许可文件，不包含 Data。传入 `-SkipZip` 可跳过压缩。
+- `-SideBySide` 保留旧版，输出到 `dist\0.5.4\GitLoom\GitLoom.exe`；不带参数时输出到 `dist\GitLoom\GitLoom.exe`。构建前请退出目标目录中的程序。
+- 发布包为 `dist\GitLoom-0.5.4-win-x64-portable.zip`，仅含 EXE、说明和许可文件，不包含 Data。传入 `-SkipZip` 可跳过压缩。
 - 开发调试可执行 `cargo run --manifest-path src-tauri/Cargo.toml --locked`。测试使用临时仓库和本地裸仓库，不会对外推送。
 
 桌面入口和 IPC 位于 `src-tauri/src/main.rs`，仓库操作位于 `process.rs`、`repo.rs`，命令预览和伪终端在 `terminal.rs`，错误诊断在 `error.rs`。Tauri 将 `public/` 资源编入 EXE，其中 `guide.js` 和 `terminal.js` 分别负责教程和终端界面。运行时使用系统提供的 WebView2 和 Git，不内置这两个程序。
