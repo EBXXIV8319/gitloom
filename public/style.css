@@ -204,7 +204,10 @@ button:is([data-act=deleteBranch],[data-act=forceDeleteBranch]) { background:#c3
 button:is([data-act=deleteBranch],[data-act=forceDeleteBranch]):enabled:hover { background:#a92336 }
 dialog h3 { padding-left:0; color:var(--muted) }
 .options { justify-content:space-between }
-.options button { color:var(--accent) }
+.options button:not(.primary) { color:var(--accent) }
+.setup .options .primary { color:#fff; background:#007e60 }
+.setup .options .primary:enabled:hover { background:#006b51 }
+.setup .options .primary:focus-visible { outline-offset:2px }
 .actions { justify-content:flex-end; margin-top:22px }
 .error,.warning { color:var(--red) }
 #toast { position:fixed; bottom:42px; left:50%; transform:translateX(-50%); border-radius:7px; background:#213430; padding:9px 16px; color:white; box-shadow:0 6px 20px #14253226; z-index:6 }
