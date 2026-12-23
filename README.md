@@ -2,19 +2,19 @@
 
 一款 Windows x64 免安装 Git 桌面工具。看图找提交，逐行核对改动，选好文件再提交。
 
-[从源码构建](#从源码构建)
+[下载 Windows x64 便携版](https://github.com/EBXXIV8319/gitloom/releases/latest) · [English](README.en.md) · [从源码构建](#从源码构建) · [安全说明](SECURITY.md)
 
 ![GitLoom 提交历史与差异预览](docs/history.png)
 
 ## 开始使用
 
-GitLoom 0.10.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows ConPTY，请使用 Windows 10 1809 或更新版本的 x64 系统。将 `GitLoom.exe` 放到可写文件夹后双击即可运行。无需 Node.js、浏览器窗口或本地服务器。首次运行会在 EXE 旁创建 `Data`，其中包含 WebView2 配置、日志和练习仓库。缺少 WebView2 时按提示安装 [Microsoft Edge WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
+GitLoom 1.0.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows ConPTY，请使用 Windows 10 1809 或更新版本的 x64 系统。将 `GitLoom.exe` 放到可写文件夹后双击即可运行。无需 Node.js、浏览器窗口或本地服务器。首次运行会在 EXE 旁创建 `Data`，其中包含 WebView2 配置、日志和练习仓库。缺少 WebView2 时按提示安装 [Microsoft Edge WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 从 0.3.3 升级时，退出旧版，保留旧目录备份。将旧版 Data 中的 `git-path.txt`、`practice.json`、对应的 `practice-*` 目录和 `Logs` 一起迁移到新版 Data。旧版浏览器缓存无需迁移，主题和最近打开的路径需要重新设置。
 
 启动时自动检测本机 Git。未检测到时，可手动选择可信的 git.exe，或前往 [Git 官方安装页](https://git-scm.com/install/windows) 安装 Git for Windows 2.28 及以上版本，完成后点击「重新检测」。GitLoom 会记住并验证所选路径，也可在「仓库设置」中更换。
 
-1. 首次启动进入练习仓库 aurora-web，其 origin 也是本地仓库。按顶部引导完成 12 节练习，包括查看历史、暂存、提交、分支、贮藏、同步、冲突和进阶命令。可以跳过，或从「教程」任选一节重看。练习会实际修改练习仓库，重复练习时请留意已有分支和暂存内容。
+1. 首次启动选择简体中文或 English，然后进入练习仓库 aurora-web，其 origin 也是本地仓库。按顶部引导完成 12 节练习，包括查看历史、暂存、提交、分支、贮藏、同步、冲突和进阶命令。可以跳过，或从「教程」任选一节重看。练习会实际修改练习仓库，重复练习时请留意已有分支和暂存内容。
 2. 点击顶部仓库名，浏览文件夹或输入项目绝对路径。新项目可以在已有文件夹中初始化。
 3. 在「工作区」点击文件查看改动。文件或文件夹右侧的加号用于暂存，减号取消暂存。分组标题旁可全部暂存或全部取消暂存。文件夹操作包括子目录，暂存范围包括新增、修改和删除，不会强制添加忽略文件。填写说明，核对文件，再确认提交。首次提交可在「仓库设置」配置姓名和邮箱。
 4. 从「提交历史」选择记录，可查看文件差异、切换并排视图或复制哈希。搜索只匹配已加载的提交，初始 150 条，可逐步加载至 3000 条。
@@ -86,6 +86,14 @@ GitLoom 0.10.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows C
 
 每次成功打开仓库后，GitLoom 会在 `Data/last-repo.json` 记录仓库根目录。下次启动直接恢复，不再自动显示教程。路径失效时会回到练习仓库并提示重新选择。退出后整目录移动可保留数据，但不会移动外部仓库。
 
+## 偏好设置
+
+点击侧栏「仓库协作」旁的齿轮可切换语言、自动刷新、后台抓取和检查更新。切换语言会重载窗口，请先保存草稿。提交信息、文件内容和 Git 自身输出按原文显示。
+
+- 工作区默认监听目录变化，空闲时更新。历史列表按可见范围渲染，引用和筛选未变化时复用历史。网络盘、外部工作树或其他窗口的变更未及时显示时，按 F5 刷新。
+- 后台抓取默认关闭，可按仓库设置 1、5、15、30 或 60 分钟。启用后空闲时自动抓取所有远程，不清理失效引用、不拉取标签和子模块。可立即抓取或停止。远程认证需要交互时请改用顶部「抓取」。
+- 启动时默认匿名查询 GitHub 最新正式版本，可关闭或手动检查。只提示，不下载或安装。仓库私有、离线或 API 限流时可能无法检查。
+
 ## Git 终端
 
 暂存、提交、修改分支、初始化、同步等按钮会先打开终端。核对工作目录和待执行命令，点击「执行」才会运行；取消不执行。浏览历史、加载差异、检测 Git、准备练习环境等自动完成。运行中可以输入交互选项或停止；停止不会撤销已完成的步骤。
@@ -104,6 +112,20 @@ GitLoom 0.10.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows C
 
 在「恢复点」或历史记录中创建恢复分支，检查内容后再决定是否切换。没有恢复点时也可尝试 Reflog，已经被 Git 清理的对象无法恢复。删除恢复点不删除现有分支。操作记录随便携目录保存，恢复点随本地仓库保存。
 
+## 操作实录
+
+右键目标分支并比较，确认哪些提交只存在于一侧。
+
+![比较本地分支](docs/branches.png)
+
+切换前核对起点、新分支和上游；此例不会跟踪远程分支。
+
+![预览 Git 命令及影响](docs/preview.png)
+
+在中间编辑结果，逐块核对当前版本与传入版本，确认后再保存和暂存。
+
+![三方合并编辑器](docs/conflict.png)
+
 ## 排查错误
 
 图形操作失败时可查看具体原因、处理建议和 Git 错误输出。左下角「历史 → 错误日志」可查看最近 50 条错误、复制诊断或打开日志目录。文件位于程序旁的 `Data/Logs/git-errors.json`。不保存完整命令行，自动遮盖常见凭据。文件名、仓库地址和自定义钩子输出仍可能包含敏感信息，分享前请核对。手动命令的终端输出和交互输入不写入诊断日志，关闭前请查看退出码和错误信息。
@@ -113,7 +135,7 @@ GitLoom 0.10.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows C
 - 仅打开可信仓库，Git 配置、过滤器和钩子可能执行本地程序。系统 Git 会读取当前用户的全局 Git 配置。远程凭据、SSH 密钥和自定义工具不随程序迁移。
 - 拉取优先使用当前上游，推送优先使用配置的推送远程。操作前请核对终端中的源和目标。
 - 拉取和原有的快进合并按钮只允许快进。分支右键菜单另有普通合并、压缩合并及变基。合并提交默认以第一父提交为基准。
-- 二进制内容不预览；新文件预览上限 512000 字节，差异最多显示前 512000 个字符。
+- 二进制内容不预览；未跟踪文件和常规差异输出上限为 64 MiB。后端保留当前差异，按整行分页传给界面，每页最多 450 行，约 128 KiB 后换页（不拆长行）。跨页差异不支持按行暂存。
 
 ## 从源码构建
 
@@ -126,13 +148,13 @@ cargo test --manifest-path src-tauri/Cargo.toml --release --locked
 .\build.ps1 -SideBySide
 ```
 
-- 脚本使用 Cargo 直接编译，并用系统的 `tar.exe` 打包。无需 npm、Tauri CLI 或额外的前端构建步骤。
-- `-SideBySide` 保留旧版，输出到 `dist\0.10.0\GitLoom\GitLoom.exe`；不带参数时输出到 `dist\GitLoom\GitLoom.exe`。构建前请退出目标目录中的程序。
-- 发布包为 `dist\GitLoom-0.10.0-win-x64-portable.zip`，仅含 EXE、说明和许可文件，不包含 Data。传入 `-SkipZip` 可跳过压缩。
+- 脚本使用 Cargo 直接编译，并用 .NET 压缩、系统的 `tar.exe` 核对内容。无需 npm、Tauri CLI 或额外的前端构建步骤。
+- `-SideBySide` 保留旧版，输出到 `dist\1.0.0\GitLoom\GitLoom.exe`；不带参数时输出到 `dist\GitLoom\GitLoom.exe`。构建前请退出目标目录中的程序。
+- 发布包为 `dist\GitLoom-1.0.0-win-x64-portable.zip`，另生成同名 `.sha256` 校验文件。用 `Get-FileHash -Algorithm SHA256` 核对 ZIP。仅含 EXE、说明、截图和许可文件，不包含 Data。传入 `-SkipZip` 可跳过压缩。
 - 开发调试可执行 `cargo run --manifest-path src-tauri/Cargo.toml --locked`。测试使用临时仓库和本地裸仓库，不会对外推送。
 
 桌面入口和 IPC 位于 `src-tauri/src/main.rs`，仓库操作位于 `process.rs`、`repo.rs`，命令预览和伪终端在 `terminal.rs`，错误诊断在 `error.rs`。Tauri 将 `public/` 资源编入 EXE，其中 `guide.js` 和 `terminal.js` 分别负责教程和终端界面。运行时使用系统提供的 WebView2 和 Git，不内置这两个程序。
 
 ## 许可
 
-GitLoom 源码采用 [MIT 许可](LICENSE)。图标来自 Lucide 0.468.0，见 [LICENSE.lucide](LICENSE.lucide)。终端使用 @xterm/xterm 5.5.0 和 @xterm/addon-fit 0.10.0，许可见源码 `public/vendor/` 或发布包中的 LICENSE.xterm、LICENSE.addon-fit。第三方组件遵循各自的许可。
+GitLoom 源码采用 [MIT 许可](LICENSE)。图标来自 Lucide 0.468.0，见 [LICENSE.lucide](LICENSE.lucide)。终端使用 @xterm/xterm 5.5.0 和 @xterm/addon-fit 1.0.0，许可见源码 `public/vendor/` 或发布包中的 LICENSE.xterm、LICENSE.addon-fit。第三方组件遵循各自的许可。

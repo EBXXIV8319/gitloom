@@ -141,10 +141,12 @@ export function createTerminal({api,ico,esc,context,complete,showLogs}) {
     })
     observer.observe(find('#pty'))
     await call('execute',{...dimensions(),checkpoint:!!find('#makePoint')?.checked})
-    state('running','运行中','<div class="spacer"></div>'+button('stop','square','停止','danger'))
+    const started=Date.now()
+    state('running','运行中','<progress></progress><span class="elapsed"></span><div class="spacer"></div>'+button('stop','square','停止','danger'))
     term.focus()
     for(;;){
       const result=await call('poll')
+      find('.elapsed').textContent=Math.floor((Date.now()-started)/1000)+' s'
       if(result.bytes.length)await new Promise(resolve=>term.write(Uint8Array.from(result.bytes),resolve))
       if(result.code!==undefined){
         const ok=result.code===0

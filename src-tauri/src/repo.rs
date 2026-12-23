@@ -27,7 +27,10 @@ struct File {
 
 impl Repo {
     fn status(&self) -> Result<Vec<File>> {
-        let raw = self.run(&["status", "--porcelain=v1", "-z", "--no-renames", "-uall"])?;
+        let raw = self.with_env(
+            &["status", "--porcelain=v1", "-z", "--no-renames", "-uall"],
+            &[("GIT_OPTIONAL_LOCKS", "0")],
+        )?;
         Ok(raw
             .split_terminator('\0')
             .filter_map(|r| {
@@ -113,9 +116,16 @@ impl Repo {
     }
 
     pub fn snapshot(&self, q: &Request) -> Result<Value> {
-        let (branch, head) = self.head()?;
-        let index = self.index()?;
-        let files = self.status()?;
+        let ((branch, head), index, files) = std::thread::scope(|s| -> Result<_> {
+            let head = s.spawn(|| self.head());
+            let index = s.spawn(|| self.index());
+            let files = self.status()?;
+            Ok((
+                head.join().map_err(|_| "读取分支失败")??,
+                index.join().map_err(|_| "读取暂存区失败")??,
+                files,
+            ))
+        })?;
         let raw = self.run(&[
             "for-each-ref",
             "--sort=-committerdate",
@@ -129,6 +139,14 @@ impl Repo {
             .lines()
             .filter_map(|s| s.split_once('\t').map(|(name, _)| name))
             .collect();
+        let revision = format!(
+            "{:x}",
+            Sha256::digest(format!(
+                "{head}:{branch}:{}:{:?}:{raw}",
+                q.filter,
+                q.limit.unwrap_or(150)
+            ))
+        );
         let mut refs = Vec::new();
         for line in raw.lines() {
             let fields: Vec<_> = line.split('\t').collect();
@@ -183,11 +201,15 @@ impl Repo {
             args.push(&q.filter)
         }
         args.push("--");
-        let history:Vec<_>=self.run(&args)?.lines().filter_map(|s|{
+        let history: Vec<_> = if revision == q.route {
+            Vec::new()
+        } else {
+            self.run(&args)?.lines().filter_map(|s|{
             let mut f=s.splitn(5,'\t');
             let (id,parents,t,author,title)=(f.next()?,f.next()?,f.next()?,f.next()?,f.next()?);
             Some(json!({"id":id,"parents":parents.split_whitespace().collect::<Vec<_>>(),"time":t.parse::<i64>().ok()?,"author":author,"title":title}))
-        }).collect();
+        }).collect()
+        };
         let stashes:Vec<_>=self.run(&["stash","list","--no-show-signature","--format=%H%x09%ct%x09%P%x09%gs"])?.lines().enumerate().filter_map(|(slot,s)|{
             let mut f=s.splitn(4,'\t');
             let (id,t,parents,title)=(f.next()?,f.next()?,f.next()?,f.next()?);
@@ -203,7 +225,7 @@ impl Repo {
         };
         Ok(
             json!({"cwd":self.root,"name":self.root.file_name().unwrap_or_default().to_string_lossy(),
-            "index":index,"files":files,"branch":branch,"tracking":tracking,"counts":counts,
+            "revision":revision,"index":index,"files":files,"branch":branch,"tracking":tracking,"counts":counts,
             "user":config("user.name"),"email":config("user.email"),"refs":refs,"history":history,
             "head":head,"remotes":remotes,"stashes":stashes,"windows":true,"operation":self.operation()?}),
         )
@@ -270,10 +292,7 @@ impl Repo {
         ]);
         let raw = self.run(&args)?;
         if let Some((_, diff)) = raw.split_once("\n@@") {
-            return Ok(format!(
-                "@@{}",
-                diff.chars().take(511998).collect::<String>()
-            ));
+            return Ok(format!("@@{}", diff));
         }
         Ok(if raw.contains("Binary files") {
             "Binary files differ"
@@ -518,7 +537,10 @@ impl Repo {
                 let stale = "贮藏列表已变化，请刷新后重新选择。";
                 if action == "clearStashes" {
                     check(!ids.is_empty() && ids == q.stash_ids, stale)?;
-                    check(q.confirmation == "清空", "请先输入「清空」确认。")?;
+                    check(
+                        matches!(q.confirmation.as_str(), "清空" | "CLEAR"),
+                        "请先输入「清空」确认。",
+                    )?;
                 } else {
                     check(
                         valid_id(&q.id)

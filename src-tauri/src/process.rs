@@ -21,9 +21,10 @@ pub struct Installation {
     pub supported: bool,
 }
 
-fn read_pipe(pipe: impl Read) -> io::Result<Vec<u8>> {
+const DIFF_MAX: usize = 64 * 1024 * 1024;
+fn read_pipe(pipe: impl Read, limit: usize) -> io::Result<Vec<u8>> {
     let mut buf = Vec::new();
-    pipe.take((MAX + 1) as u64).read_to_end(&mut buf)?;
+    pipe.take((limit + 1) as u64).read_to_end(&mut buf)?;
     Ok(buf)
 }
 
@@ -41,8 +42,13 @@ fn output_bytes(mut cmd: Command, verb: &str, timeout: u64) -> Result<Vec<u8>> {
     let stdout = child.stdout.take().unwrap();
     let stderr = child.stderr.take().unwrap();
     // Drain both streams while waiting, including for large diffs and remote hooks.
-    let out = thread::spawn(move || read_pipe(stdout));
-    let err = thread::spawn(move || read_pipe(stderr));
+    let limit = if matches!(verb, "diff" | "diff-tree") {
+        DIFF_MAX
+    } else {
+        MAX
+    };
+    let out = thread::spawn(move || read_pipe(stdout, limit));
+    let err = thread::spawn(move || read_pipe(stderr, MAX));
     let Some(status) = child.wait_timeout(Duration::from_secs(timeout))? else {
         let _ = child.kill();
         let _ = child.wait();
@@ -50,8 +56,8 @@ fn output_bytes(mut cmd: Command, verb: &str, timeout: u64) -> Result<Vec<u8>> {
     };
     let stdout = out.join().map_err(|_| "无法读取 Git 输出")??;
     let stderr = err.join().map_err(|_| "无法读取 Git 错误信息")??;
-    if stdout.len() > MAX || stderr.len() > MAX {
-        return Err("内容超过 12 MB，请使用其他编辑器查看。".into());
+    if stdout.len() > limit || stderr.len() > MAX {
+        return Err("内容超出预览上限，请使用其他编辑器查看。".into());
     }
     if !status.success() {
         let msg = String::from_utf8_lossy(&stderr);
@@ -177,7 +183,7 @@ impl Repo {
         if dunce::canonicalize(&path)? != path || !path.is_file() {
             return Err("无法预览链接或子仓库".into());
         }
-        if fs::metadata(&path)?.len() > 512000 {
+        if fs::metadata(&path)?.len() > DIFF_MAX as u64 {
             return Err("新文件过大，暂不预览".into());
         }
         let bytes = fs::read(path)?;

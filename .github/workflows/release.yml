@@ -1,0 +1,68 @@
+name: Windows portable
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test locked sources
+        shell: pwsh
+        run: |
+          rustup show
+          git --version
+          node --test test/impact.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --manifest-path src-tauri/Cargo.toml --release --locked
+      - name: Package and verify
+        shell: pwsh
+        run: |
+          .\build.ps1 -SideBySide
+          $zip = Get-Item dist/*.zip
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $zip.Name -cne "GitLoom-$($env:GITHUB_REF_NAME.Substring(1))-win-x64-portable.zip") { throw 'Tag must match Cargo version' }
+          if ((Get-FileHash $zip).Hash -ne (Get-Content "$($zip.FullName).sha256").Split(' ')[0]) { throw 'Checksum mismatch' }
+          foreach ($file in Get-ChildItem public/en/*.js) {
+            node --check $file
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          if-no-files-found: error
+          path: |
+            dist/*.zip
+            dist/*.zip.sha256
+
+  draft:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    permissions:
+      contents: write
+    runs-on: windows-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+      - name: Prepare release for review
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $assets = (Get-Item *.zip,*.zip.sha256).FullName
+          gh release create $env:GITHUB_REF_NAME @assets --repo $env:GITHUB_REPOSITORY --verify-tag --generate-notes --draft

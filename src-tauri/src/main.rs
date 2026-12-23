@@ -12,6 +12,7 @@ mod practice;
 mod process;
 mod pulls;
 mod repo;
+mod runtime;
 mod terminal;
 #[cfg(test)]
 mod tests;
@@ -74,6 +75,9 @@ struct Request {
 
 #[derive(Default)]
 struct Desktop {
+    watch: Option<runtime::Watch>,
+    pages: Option<runtime::Pages>,
+    background: Option<runtime::Fetch>,
     data: PathBuf,
     candidate: Option<Installation>,
     git: Option<PathBuf>,
@@ -223,6 +227,20 @@ impl Desktop {
                     .pick_folder()
                     .unwrap_or_default()))
             }
+            "releasePage" => {
+                open_web("https://github.com/EBXXIV8319/gitloom/releases")?;
+                return Ok(Value::Null);
+            }
+            "backgroundStatus" => {
+                let Some(fetch) = self.background.as_mut() else {
+                    return Ok(json!("idle"));
+                };
+                let status = fetch.status(q.mode == "stop")?;
+                if status != "running" {
+                    self.background = None;
+                }
+                return Ok(json!(status));
+            }
             "logs" => return Ok(json!(error::list(&self.data))),
             "logFolder" => {
                 open_folder(self.data.join("Logs"))?;
@@ -268,6 +286,9 @@ impl Desktop {
                 fs::write(last, serde_json::to_vec(&path).unwrap())?;
             }
             self.pending = None;
+            self.watch = runtime::Watch::open(&repo.root);
+            self.background = None;
+            self.pages = None;
             self.current = Some(repo.root);
             return Ok(result);
         }
@@ -374,6 +395,18 @@ impl Desktop {
                 let list = repo.run(&["--list-cmds=main,others,alias"])?;
                 Ok(json!(list.lines().collect::<Vec<_>>()))
             }
+            "changed" => Ok(json!(self
+                .watch
+                .as_ref()
+                .is_some_and(runtime::Watch::changed))),
+            "backgroundFetch" => {
+                repo::check(
+                    self.background.is_none() && self.pending.is_none(),
+                    "操作尚未完成。",
+                )?;
+                self.background = Some(runtime::Fetch::start(&repo)?);
+                Ok(json!("running"))
+            }
             "state" => repo.snapshot(q),
             "syncInfo" => repo.sync_info(q),
             "inspect" => repo.inspect(q),
@@ -382,7 +415,22 @@ impl Desktop {
             "conflictView" => repo.conflict_view(q),
             "comparison" => repo.comparison(q),
             "files" => repo.files(&q.id),
-            "diff" => repo.diff(q).map(Value::String),
+            "diff" => {
+                self.pages = None;
+                self.serial += 1;
+                let pages = runtime::Pages::new(repo.diff(q)?, self.serial);
+                let result = pages.page(0)?;
+                if result["pages"] != 1 {
+                    self.pages = Some(pages)
+                }
+                Ok(result)
+            }
+            "diffPage" => self
+                .pages
+                .as_ref()
+                .filter(|p| p.ticket == q.ticket)
+                .ok_or("差异页已失效")?
+                .page(q.slot.unwrap_or_default()),
             "change" if q.action == "previewDelete" => repo.validate(q),
             _ => Err("未知操作".into()),
         }
@@ -438,7 +486,10 @@ fn start() -> std::result::Result<(), Box<dyn std::error::Error>> {
             }
         }))
         .manage(session)
-        .invoke_handler(tauri::generate_handler![repository])
+        .invoke_handler(tauri::generate_handler![
+            repository,
+            runtime::latest_release
+        ])
         .setup(move |app| {
             WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                 .title("GitLoom")

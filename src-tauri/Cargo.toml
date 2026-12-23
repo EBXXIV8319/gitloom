@@ -1,11 +1,13 @@
 [package]
 name = "gitloom"
-version = "0.10.0"
+version = "1.0.0"
 edition = "2021"
 license = "MIT"
 
 [build-dependencies]
 tauri-build = "2"
+serde_json = "1"
+regex = "1"
 
 [dependencies]
 tauri = "2"
@@ -22,7 +24,7 @@ wait-timeout = "0.2"
 tempfile = "3"
 portable-pty = "0.9"
 shell-words = "1"
-windows-sys = {version="0.61",features=["Win32_UI_Shell","Win32_UI_WindowsAndMessaging"]}
+windows-sys = {version="0.61",features=["Win32_UI_Shell","Win32_UI_WindowsAndMessaging","Win32_Storage_FileSystem","Win32_System_Threading"]}
 
 [features]
 default = ["custom-protocol"]

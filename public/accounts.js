@@ -33,7 +33,7 @@ export function createAccounts({api,context,git,ico,esc,button,dialog,field,muta
       (!info.gcm?note('请安装包含 Git Credential Manager 的 Git for Windows。')+button('installGit','arrow-down','安装 Git','','安装 Git'):!info.manager?btn('helper','settings','为当前仓库启用'):'')+
       note('HTTPS · '+host+'\n仓库绑定：'+(info.bound||'未指定')+'　全局默认：'+(info.globalAccount||'未指定'))+
       accountList('bindUser','HTTPS 账号','自动选择')+'<div class="auth-row">'+btn('bind','git-branch','绑定当前仓库')+btn('default','user-round','设为全局默认')+btn('github','plus','添加账号')+'</div>'+
-      '<hr><div class="auth-row"><strong>SSH Agent</strong>'+status(info.agent,info.agent.startsWith('已连接'))+'</div>'+
+      '<hr><div class="auth-row"><strong>SSH Agent</strong>'+status(window.localMessage(info.agent),window.localMessage(info.agent).startsWith('已连接'))+'</div>'+
       note('本地公钥：'+(info.keys.join('、')||'未发现默认公钥'))+btn('ssh','terminal','测试 SSH · '+host)+
       (remotes.length?'<hr>'+remoteSelect()+btn('access','circle-check','检查仓库读取权限'):'')
   }
@@ -132,7 +132,7 @@ export function createAccounts({api,context,git,ico,esc,button,dialog,field,muta
       }
       case 'ssh':case 'access':{
         feedback('检查中…')
-        try{feedback(await api('access',{host,remote:remote?.name||selectedRemote,mode:key}))}
+        try{feedback(window.localMessage(await api('access',{host,remote:remote?.name||selectedRemote,mode:key})))}
         catch(e){feedback(e.message,true);if(e.diagnostic)throw e}
         return
       }

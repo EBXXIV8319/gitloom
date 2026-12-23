@@ -2,6 +2,71 @@ use super::*;
 use tempfile::TempDir;
 
 #[test]
+fn diff_pages_preserve_utf8_and_line_numbers() {
+    let text = format!(
+        "@@ -30,449 +20,451 @@\n{}+新增\n-删除\n tail",
+        " 行\n".repeat(449)
+    );
+    let pages = runtime::Pages::new(text.clone(), 42);
+    let first = pages.page(0).unwrap();
+    let last = pages.page(1).unwrap();
+    assert_eq!(last["old"], 479);
+    assert_eq!(last["next"], 469);
+    assert_eq!(last["ticket"], 42);
+    assert_eq!(
+        format!(
+            "{}{}",
+            first["text"].as_str().unwrap(),
+            last["text"].as_str().unwrap()
+        ),
+        text
+    );
+    assert!(pages.page(2).is_err());
+    let large = runtime::Pages::new("长".repeat(45000) + "\nnext", 43);
+    assert_eq!(large.page(1).unwrap()["text"], "next");
+}
+
+#[test]
+fn watch_subdirectories_then_rearm() {
+    let dir = tempfile::tempdir().unwrap();
+    let nested = dir.path().join("nested");
+    fs::create_dir(&nested).unwrap();
+    let watch = runtime::Watch::open(dir.path()).unwrap();
+    assert!(!watch.changed());
+    for name in ["a", "b"] {
+        fs::write(nested.join(name), name).unwrap();
+        assert!((0..100).any(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            watch.changed()
+        }));
+    }
+}
+
+#[test]
+fn incremental_history_invalidates_on_ref_or_limit_change() {
+    let (_dir, repo) = setup();
+    initial(&repo);
+    let mut request = Request::default();
+    let initial = repo.snapshot(&request).unwrap();
+    request.route = initial["revision"].as_str().unwrap().into();
+    fs::write(repo.root.join("untracked"), b"new").unwrap();
+    let updated = repo.snapshot(&request).unwrap();
+    assert!(updated["history"].as_array().unwrap().is_empty());
+    assert_eq!(updated["files"][0]["name"], "untracked");
+    request.limit = Some(300);
+    assert_eq!(
+        repo.snapshot(&request).unwrap()["history"],
+        initial["history"]
+    );
+    request.limit = None;
+    repo.run(&["branch", "other"]).unwrap();
+    assert_ne!(
+        repo.snapshot(&request).unwrap()["revision"],
+        initial["revision"]
+    );
+}
+
+#[test]
 fn web_handler_rejects_local_paths_and_untrusted_hosts() {
     for wrong in [
         "file:///C:/Users/",

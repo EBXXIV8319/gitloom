@@ -5,6 +5,7 @@ import {createActions} from './actions.js'
 import {createAccounts} from './accounts.js'
 import {createIntegration} from './integration.js'
 import {createCollaboration} from './collaboration.js'
+import {preferences} from './preferences.js'
 import {createJournal} from './journal.js'
 
 const $ = s => document.querySelector(s)
@@ -51,7 +52,7 @@ function toast(msg) {
 }
 async function api(op, data={}) {
   const result=await window.__TAURI__.core.invoke('repository',{payload:{cwd:repo?.cwd,op,...data}})
-  if (result.error) throw Object.assign(Error(result.error),{diagnostic:result.diagnostic})
+  if (result.error) throw Object.assign(Error(window.localMessage(result.error)),{diagnostic:result.diagnostic})
   return result.data
 }
 function age(t) {
@@ -125,7 +126,7 @@ function sidebar() {
     ${workspaceTabs()}
     <nav>${nav('work','layers','工作区',repo.files.length)}${nav('history','history','提交历史')}${nav('stash','archive','贮藏区',repo.stashes.length)}
     ${group('heads','本地分支','git-branch')}${group('remotes','远程分支','cloud')}${group('tags','标签','tag')}</nav>
-    ${button('co-prs','git-pull-request','仓库协作','co-launch','仓库协作')}
+    <div class="suite">${button('co-prs','git-pull-request','仓库协作','co-launch','仓库协作')}${button('preferences','settings','偏好设置')}</div>
     <div class="scenery"></div>
     <div class="tools">${button('identity','settings','账号与认证 · 仓库设置','settings','账号与认证')}${button('logs','history','操作历史与恢复','','历史')}</div>`
 }
@@ -177,10 +178,16 @@ function drawRows() {
   if(stash)document.querySelectorAll('.stash-tools button').forEach(el=>{
     el.disabled=el.dataset.act==='put'?!repo.files.length||!repo.head:!rows.length
   })
-  $('#rows').innerHTML=`<div class="tr th"><span>${stash?'编号':'图谱'}</span><span>${stash?'贮藏说明':'提交信息'}</span><span>作者</span><span>${stash?'贮藏时间':'提交时间'}</span><span>哈希</span></div>`+
-  rows.map(c=>{
+  const viewport=$('#rows')
+  const byId=new Map()
+  for(const ref of repo.refs){
+    if(!byId.has(ref.id))byId.set(ref.id,[])
+    byId.get(ref.id).push(ref)
+  }
+  const header=`<div class="tr th"><span>${stash?'编号':'图谱'}</span><span>${stash?'贮藏说明':'提交信息'}</span><span>作者</span><span>${stash?'贮藏时间':'提交时间'}</span><span>哈希</span></div>`
+  const renderRow=c=>{
     const g=chart.get(c.id)
-    const refs=repo.refs.filter(r=>r.id===c.id)
+    const refs=byId.get(c.id)||[]
     const badges=refs.filter(r=>r.kind!=='remotes'||!refs.some(other=>other.upstream===r.name)).map(r=>{
       const tag=r.kind==='tags',color=tag?'#c08016':g?.color
       return `<span class="badge" style="--badge:${color}">${ico(tag?'tag':r.kind==='remotes'?'cloud':'git-branch',13)}${esc(r.name)}</span>`
@@ -190,8 +197,21 @@ function drawRows() {
     <span class="title" title="${esc(c.title)}">${badges}<span>${esc(c.title)}</span></span>
     <span class="author">${c.author?avatar(c.author):''}<span>${esc(c.author || '本地')}</span></span>
     <time title="${new Date(c.time*1000).toLocaleString()}">${age(c.time)}</time><code>${c.id.slice(0,7)}</code></button>`
-  }).join('')+(!rows.length?empty(q?'没有匹配的记录':stash?'暂无贮藏':'暂无提交'):'')+
+  }
+  const tail=(!rows.length?empty(q?'没有匹配的记录':stash?'暂无贮藏':'暂无提交'):'')+
   (!stash&&repo.history.length===state.limit&&state.limit<3000?button('more','chevron-down','加载更多','more','加载更多'):'')
+  const paint=()=>{
+    const first=Math.min(Math.max(0,rows.length-1),Math.max(0,Math.floor(viewport.scrollTop/42)-8))
+    const last=Math.min(rows.length,first+Math.ceil(viewport.clientHeight/42)+17)
+    const space=n=>'<div aria-hidden="true" style="height:'+n*42+'px"></div>'
+    viewport.innerHTML=header+space(first)+rows.slice(first,last).map(renderRow).join('')+space(rows.length-last)+tail
+  }
+  let scheduled=false
+  viewport.onscroll=()=>{
+    if(!scheduled)requestAnimationFrame(()=>{scheduled=false;if(viewport.isConnected)paint()})
+    scheduled=true
+  }
+  paint()
   details()
 }
 function selectRow(row){
@@ -324,8 +344,13 @@ function highlight(code) {
   return code.split(/('[^']*'|"[^"]*"|\b(?:const|function|let|return|import|export|from|default|class|if|async|await|def|true|false)\b)/g)
     .map((t,i)=>i%2?`<em class="${/^['"]/.test(t)?'string':'keyword'}">${esc(t)}</em>`:esc(t)).join('')
 }
+let page={}
+function pageControls(){
+  if(!(page.pages>1))return ''
+  return '<div class="pages">'+(page.page?button('prevPage','chevron-left','上一页'):'')+(page.page+1)+' / '+page.pages+(page.page+1<page.pages?button('nextPage','chevron-right','下一页'):'')+'</div>'
+}
 function diffRows() {
-  let old=0, next=0
+  let old=page.old||0, next=page.next||0
   const lines=raw.split('\n').map((line,index)=>{
     const range=line.match(/^@@ -(\d+).*?\+(\d+)/)
     if(range) { old=+range[1];next=+range[2];return {index,type:'hunk',code:esc(line)} }
@@ -349,9 +374,10 @@ function diffRows() {
 }
 function showDiff() {
   actions.resetLines()
+  $('#diff').classList.toggle('paged',page.pages>1)
   if(state.view==='work'&&conflicts().some(f=>f.name===state.file)){
     $('#diff').innerHTML=`<div class="diffbar conflict-bar">${ico('circle-alert',16)}<strong title="${esc(state.file)}">${esc(state.file)}</strong><div class="spacer"></div>
-      ${button('editConflict','file-text','使用记事本编辑')}${button('resolve','check','标记已解决','','标记已解决')}${button('mergeEditor','git-merge','打开合并编辑器','primary','解决冲突')}</div>
+      ${pageControls()}${button('editConflict','file-text','使用记事本编辑')}${button('resolve','check','标记已解决','','标记已解决')}${button('mergeEditor','git-merge','打开合并编辑器','primary','解决冲突')}</div>
       ${raw?`<div class="code"><pre class="conflict-code">${esc(raw)}</pre></div>`:empty('文件已删除或没有文本差异','file-text')}`
     return
   }
@@ -359,7 +385,7 @@ function showDiff() {
   const noCode=!raw?'没有文本差异':raw.startsWith('Binary files')?'二进制文件':null
   $('#diff').innerHTML=`<div class="diffbar">${ico('file-code-2',16)}<strong title="${esc(state.file)}">${esc(state.file.split('/').pop())}</strong>
   <span class="pos">+${added}</span><span class="neg">−${removed}</span><div class="spacer"></div>
-  ${state.view==='work'&&!noCode?`<button disabled data-act="op-selectedLines" title="${state.staged?'取消暂存选中行':'暂存选中行'}">${ico(state.staged?'minus':'plus',15)}${state.staged?'取消暂存':'暂存'} <span>0</span></button>`:''}
+  ${pageControls()}${state.view==='work'&&!noCode&&page.pages===1?`<button disabled data-act="op-selectedLines" title="${state.staged?'取消暂存选中行':'暂存选中行'}">${ico(state.staged?'minus':'plus',15)}${state.staged?'取消暂存':'暂存'} <span>0</span></button>`:''}
   <div class="seg">${button('unified','align-justify','统一视图',split?'':'on')}${button('split','columns-2','左右对比',split?'on':'')}</div>
   ${button('expand',state.expanded?'minimize-2':'maximize-2',state.expanded?'还原':'放大差异')}</div>
   ${noCode?empty(noCode,'file-text'):`<div class="code"><div class="${split?'pair':''}">${diffRows()}</div></div>`}`
@@ -372,7 +398,8 @@ async function preview() {
   try {
     const result=await api('diff',{id,name:state.file,staged:state.staged})
     if(token!==seq)return
-    raw=result
+    page=result
+    raw=result.text
     showDiff()
   } catch(e) {
     if(token!==seq)return
@@ -400,8 +427,10 @@ const diagnostic=$('#diagnostic')
 let records=[],report=''
 function showLogs(entries,index=0) {
   records=entries
+  const local=window.localMessage
+  entries=entries.map(r=>({...r,operation:local(r.operation),title:local(r.title),steps:r.steps.map(local)}))
   const record=entries[index]
-  const date=r=>new Date(r.time).toLocaleString('zh-CN',{hour12:false})
+  const date=r=>new Date(r.time).toLocaleString(document.documentElement.lang,{hour12:false})
   let body=empty('暂无错误记录','circle-check')
   if(record) {
     const {title,operation,command,code,steps,detail}=record
@@ -443,6 +472,7 @@ async function open(cwd, op='open', restoring=false) {
   if(repo?.cwd)drafts.set(repo.cwd,draft)
   if(!tabs.includes(result.cwd))tabs.push(result.cwd)
   repo=result
+  prefs.opened()
   windows=result.windows
   if(op==='demo') demo=repo.cwd
   else localStorage.recent=JSON.stringify([repo.cwd,...recent().filter(r=>r!==repo.cwd)].slice(0,5))
@@ -452,14 +482,25 @@ async function open(cwd, op='open', restoring=false) {
   modal.close()
   render()
 }
-async function refresh() {
+async function refresh(automatic=false) {
   const top=$('#rows')?.scrollTop || 0
   const fileTop=$('.working #list')?.scrollTop || 0
-  repo=await api('state',{limit:state.limit,filter:state.filter})
+  const previous=repo
+  const next=await api('state',{limit:state.limit,filter:state.filter,route:repo.revision})
+  if(repo!==previous)return
+  if(next.revision===repo.revision){
+    next.history=repo.history
+    if(automatic&&next.index===repo.index&&next.operation===repo.operation&&JSON.stringify(next.files)===JSON.stringify(repo.files)&&JSON.stringify(next.stashes)===JSON.stringify(repo.stashes)&&JSON.stringify(next.remotes)===JSON.stringify(repo.remotes)&&next.user===repo.user&&next.email===repo.email){
+      if(state.view==='work'&&state.file)await preview()
+      return
+    }
+  }
+  repo=next
   render()
   if($('#rows'))$('#rows').scrollTop=top
   if($('.working #list'))$('#list').scrollTop=fileTop
 }
+const prefs=preferences({api,dialog,button,esc,toast,context:()=>repo,refresh,run,idle:()=>!busy&&!$('dialog[open]')&&!$('#branch-menu:not([hidden])')&&!document.hidden&&!document.activeElement?.matches('input,textarea,select')&&!$('.line.marked')})
 const terminal=createTerminal({api,ico,esc,context:()=>repo,complete,showLogs})
 const journal=createJournal({api,esc,dialog,field,button,showLogs,mutate})
 const collaboration=createCollaboration({api,context:()=>repo,dialog,esc,button,field,mutate,open})
@@ -561,6 +602,7 @@ async function act(action,el) {
   if(action.startsWith('jr-'))return journal.run(action.slice(3),el)
   if(action==='co-login')return accounts.show('github')
   if(action==='co-manage')return accounts.show('remotes')
+  if(action.startsWith('pref-'))return prefs.act(action.slice(5))
   if(action.startsWith('co-'))return collaboration.run(action.slice(3),el)
   if(action.startsWith('team-'))return integration.run(action.slice(5),el)
   if(action.startsWith('net-'))return accounts.run(action.slice(4),el)
@@ -602,6 +644,7 @@ async function act(action,el) {
       document.documentElement.dataset.theme=localStorage.theme=theme
       $('header').innerHTML=toolbar()
       break
+    case 'preferences':return prefs.show()
     case 'open': openDialog();break
     case 'tabRepo':return open(tabs[index])
     case 'closeRepo':{
@@ -780,7 +823,7 @@ async function act(action,el) {
         ${field('confirmClear','输入「清空」确认')}`,'confirmClear','预览清空命令')
       const confirm=$('#modal [data-act=confirmClear]')
       confirm.disabled=true
-      $('#confirmClear').oninput=()=>{confirm.disabled=val('confirmClear')!=='清空'}
+      $('#confirmClear').oninput=()=>{confirm.disabled=val('confirmClear')!==(localStorage.language==='en'?'CLEAR':'清空')}
       break
     }
     case 'confirmClear':return mutate('clearStashes',{confirmation:val('confirmClear'),stash_ids:repo.stashes.map(c=>c.id)},'已清空贮藏区')
@@ -819,7 +862,13 @@ async function act(action,el) {
       $('article').classList.toggle('expanded')
       showDiff();break
     case 'split':case 'unified':split=action==='split';localStorage.split=split;showDiff();break
-    case 'more':state.limit+=150;return refresh()
+    case 'prevPage':case 'nextPage':{
+      const token=seq
+      const result=await api('diffPage',{ticket:page.ticket,slot:page.page+(action==='nextPage'?1:-1)})
+      if(token===seq){page=result;raw=result.text;showDiff()}
+      return
+    }
+    case 'more':state.limit=Math.min(3000,state.limit+150);return refresh()
   }
 }
 async function run(fn) {
@@ -831,7 +880,7 @@ async function run(fn) {
 }
 document.addEventListener('click',e=>{
   const line=e.target.closest('.working .line.add,.working .line.del')
-  if(line&&!window.getSelection().toString()){actions.toggleLine(line,e);return}
+  if(line&&!line.closest('.paged')&&!window.getSelection().toString()){actions.toggleLine(line,e);return}
   const el=e.target.closest('[data-act]')
   if(!el)return
   e.preventDefault()

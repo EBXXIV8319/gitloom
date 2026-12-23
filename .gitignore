@@ -8,3 +8,5 @@ node_modules/
 *.log
 .DS_Store
 /更新计划.md
+/public/en/
+/public/messages.js
