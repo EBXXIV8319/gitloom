@@ -114,6 +114,8 @@ export function createTerminal({api,ico,esc,context,complete,showLogs,viewCommit
     }
     if(action==='fetch'){
       const names=plan.stale
+      const kept=ctx.refs.filter(r=>r.kind==='heads'&&names.includes(r.upstream)).map(r=>r.name)
+      find('#pty').insertAdjacentHTML('beforebegin','<div class="sync-preview">'+esc(data.remote)+' → 本地跟踪记录 · 不修改当前文件'+(kept.length?' · 保留本地分支：'+esc(kept.join(', ')):'')+'</div>')
       const title=!data.prune?'已关闭清理，保留现有远程跟踪记录':names.length?'将清理 '+names.length+' 条远程跟踪记录':'没有需要清理的远程跟踪记录'
       find('#pty').insertAdjacentHTML('beforebegin','<div class="prune-list"><strong>'+title+'</strong>'+
         names.map(name=>'<div>'+ico('git-branch',15)+'<code>'+esc(name)+'</code></div>').join('')+'</div>')

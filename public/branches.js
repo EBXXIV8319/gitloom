@@ -18,7 +18,7 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu,ap
     const item=(act,icon,label,cls='')=>button(act,icon,label,'option '+cls,label)
     const relation=r.gone?'上游已删除：'+r.upstream:r.upstream?'上游：'+r.upstream:'未设置上游'
     let content='<div class="menu-title">'+ico(local?'git-branch':'cloud')+'<strong>'+esc(r.name)+'</strong></div>'+
-      '<div class="menu-sub">'+esc(local?relation:'远程分支 · '+r.id.slice(0,7))+'</div><hr>'
+      '<div class="menu-sub">'+esc(local?relation:'上次抓取记录 · '+r.id.slice(0,7))+'</div><hr>'
     if(local){
       if(!current)content+=item('switch','git-branch','切换到该分支')
       content+=item('refHistory','history','查看提交历史')
@@ -43,6 +43,17 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu,ap
     const stash=row.hasAttribute('data-slot')
     const branch=row.matches('.ref')&&context().refs[row.dataset.i].kind!=='tags'
     menu.innerHTML=stash?stashMenu(row):(branch?branchMenu(row):'')+actions.menu(row)
+    if(branch){
+      const groups=['切换与创建','比较与同步','管理与删除']
+      const items=Array.from(menu.querySelectorAll('button'))
+      const group=b=>['switch','tracked','independent','op-branchAt','op-worktree'].includes(b.dataset.act)?0:
+        /delete|rename|copy|upstream|track|remove/i.test(b.dataset.act)?2:1
+      menu.querySelectorAll('hr,button').forEach(n=>n.remove())
+      for(const [i,title] of groups.entries()){
+        const list=items.filter(b=>group(b)===i)
+        if(list.length){menu.insertAdjacentHTML('beforeend','<hr><div class="menu-sub">'+title+'</div>');menu.append(...list)}
+      }
+    }
     menu.scrollTop=0
     menu.querySelectorAll('button').forEach(el=>{
       if(branch&&!el.dataset.act.startsWith('op-')){
@@ -99,8 +110,8 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu,ap
       <label class="prune-option"><input type="checkbox" id="track" ${track?'checked':''}>跟踪起点分支</label>
       <p id="relation"></p>`,'createFrom','创建并切换')
     const update=()=>$('#relation').textContent=$('#track').checked?
-      '新分支的上游为 '+ref.name+'，拉取时默认使用此分支。':
-      '仅使用起点的提交，不设置上游。之后可推送到自己的同名远程分支。'
+      '--track · 上游：'+ref.name+' · 默认从这里拉取，推送目标需单独核对。':
+      '--no-track · 不设上游。拉取时需指定来源，首次推送请选择目标。'
     $('#track').onchange=update
     update()
     $('#modal [data-act=createFrom]').dataset.i=repo.refs.indexOf(ref)
@@ -168,8 +179,8 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu,ap
       const target=dest.remote+'/'+dest.branch
       const changing=tracking?.checked && !dest.tracked
       hint.className=shared(dest)||changing?'warning':''
-      hint.textContent=pull?'仅快进更新当前分支，不改变跟踪关系。':
-        (shared(dest)?'可能是团队仓库或不同名分支，请核对目标。\n':'')+
+      hint.textContent=pull?'快进拉取会更新当前文件，不改变上游。分叉时先比较分支。':
+        '推送本地提交，不修改当前文件。'+(shared(dest)?'可能是团队仓库或不同名分支，请核对目标。\n':'')+
         (changing?'上游：'+(local.upstream||'未设置')+' → '+target:'上游保持不变：'+(local.upstream||'未设置'))
       hint.textContent+='\n'+window.localMessage(routes[dest.remote].transport)
     }

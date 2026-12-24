@@ -194,7 +194,7 @@ function drawRows() {
     }).join('')
     return `<button class="tr row ${state.selected===entryKey(c)?'selected':''}" data-act="select" data-id="${entryKey(c)}" ${stash?`data-slot="${c.slot}" aria-haspopup="menu"`:''}>
     <span class="graph">${stash?`<code>stash@{${c.slot}}</code>`:q?ico('git-commit-horizontal'):`<svg width="${width}" height="42">${g.svg}</svg>`}</span>
-    <span class="title" title="${esc(c.title)}">${badges}<span>${esc(c.title)}</span></span>
+    <span class="title" title="${esc(c.title)}">${!stash&&c.id===repo.head?'<span class="badge here">我在这里</span>':''}${badges}<span>${esc(c.title)}</span></span>
     <span class="author">${c.author?avatar(c.author):''}<span>${esc(c.author || '本地')}</span></span>
     <time title="${new Date(c.time*1000).toLocaleString()}">${age(c.time)}</time><code>${c.id.slice(0,7)}</code></button>`
   }
@@ -699,7 +699,7 @@ async function act(action,el) {
       break
     }
     case 'refHistory':
-      reset();state.view='history';state.filter=ref.ref
+      modal.close();reset();state.view='history';state.filter=ref.ref
       return refresh()
     case 'independent':case 'tracked':return branches.createFrom(ref,action==='tracked')
     case 'createFrom':return mutate(action,{name:val('name'),source:ref.ref,id:ref.id,track:$('#track').checked},'已创建并切换分支')
@@ -721,13 +721,20 @@ async function act(action,el) {
         dialog(r.name,`<p>上游 ${esc(r.upstream)} 的跟踪记录已不存在。当前本地分支已保留，如需删除，请先切换到其他分支。</p>${button('filterBy','history','仅查看历史','option','仅查看历史')}${button('branches','git-branch','切换分支','option','切换分支…')}`)
         break
       }
+      if(r.kind==='remotes'){
+        const entry=(key,icon,label)=>button(key,icon,label,'option',label).replace('<button','<button data-i="'+index+'"')
+        dialog(r.name,'<p>本地跟踪记录，不是实时查询。起点：'+r.id.slice(0,8)+'</p>'+
+          entry('independent','git-fork','独立创建，不设上游')+entry('tracked','git-branch','新建并跟踪')+
+          entry('branchCompare','columns-2','分支比较')+entry('refHistory','history','查看提交历史'))
+        return
+      }
       if(r.kind!=='heads'||r.name===repo.branch) {
         reset();state.view='history';state.filter=r.ref
         modal.close()
         return refresh()
       }
       target=r.name
-      dialog(r.name,`${r.gone?`<p>上游 ${esc(r.upstream)} 的跟踪记录已不存在。本地分支及提交已保留。</p>`:''}<p>当前分支：${esc(branchName())}</p>${button('filterBy','history','仅查看历史','option','仅查看历史')}${button('switch','git-branch','切换到该分支','option','切换到该分支')}${button('merging','git-merge','快进合并','option','合并到当前分支…')}
+      dialog(r.name,`${r.gone?`<p>上游 ${esc(r.upstream)} 的跟踪记录已不存在。本地分支及提交已保留。</p>`:''}<p>当前分支：${esc(branchName())}</p>${button('branchCompare','columns-2','分支比较','option','分支比较').replace('<button','<button data-i="'+index+'"')}${button('filterBy','history','仅查看历史','option','仅查看历史')}${button('switch','git-branch','切换到该分支','option','切换到该分支')}${button('merging','git-merge','快进合并','option','合并到当前分支…')}
         ${button('askDeleteBranch','trash-2','删除本地分支','option danger','删除本地分支…')}`)
       break
     }
@@ -844,7 +851,7 @@ async function act(action,el) {
     case 'fetch': {
       if(!repo.remotes.length)throw Error('当前仓库尚未关联远程地址。')
       const preferred=ref?branches.remoteOf(ref):current?.upstreamRemote
-      dialog('抓取',`<p>仅更新远程分支记录，不修改工作区。</p><p>当前分支：${esc(branchName())}</p>
+      dialog('抓取',`<p>从服务器更新本地跟踪记录，不修改工作区。</p><p>当前分支：${esc(branchName())}</p>
         <label class="field">远程仓库<select id="remote">${repo.remotes.map(r=>`<option ${r===preferred?'selected':''}>${esc(r)}</option>`).join('')}</select></label>
         <label class="prune-option"><input type="checkbox" id="prune" checked>清理远端已删除的分支</label>
         <p>仅清理本地的远程跟踪记录，保留本地分支和标签。</p>`,'sync','预览抓取')

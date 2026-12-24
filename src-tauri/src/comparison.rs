@@ -79,7 +79,18 @@ impl Repo {
             };
             files.push(json!({"path":path,"added":add.parse::<usize>().ok(),"removed":del.parse::<usize>().ok()}));
         }
-        Ok(json!({"ahead":counts[0],"behind":counts[1],"files":files,
-            "local":history(&q.id,&q.head)?,"incoming":history(&q.head,&q.id)?}))
+        let bases = self
+            .run(&["merge-base", "--all", &q.head, &q.id])
+            .or_else(|e| {
+                if e.code == 1 {
+                    Ok(String::new())
+                } else {
+                    Err(e)
+                }
+            })?;
+        Ok(
+            json!({"bases":bases.lines().collect::<Vec<_>>(),"ahead":counts[0],"behind":counts[1],"files":files,
+            "local":history(&q.id,&q.head)?,"incoming":history(&q.head,&q.id)?}),
+        )
     }
 }

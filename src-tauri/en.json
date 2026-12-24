@@ -1460,5 +1460,22 @@
   "从远程克隆": "Clone remote",
   "让": "Start",
   "管理这个文件夹": "in this folder",
-  "目录。不会自动提交或上传。": "folder. No automatic commit or upload."
+  "目录。不会自动提交或上传。": "folder. No automatic commit or upload.",
+  "我在这里": "You are here",
+  "本地跟踪记录，不是实时查询。起点：": "Local record, not live. Start: ",
+  "独立创建，不设上游": "Create without tracking",
+  "新建并跟踪": "Create and track",
+  "从服务器更新本地跟踪记录，不修改工作区。": "Update tracking refs from the server without touching your files.",
+  "上次抓取记录": "Last fetched",
+  "切换与创建": "Switch and create",
+  "比较与同步": "Compare and sync",
+  "管理与删除": "Manage and delete",
+  "默认从这里拉取，推送目标需单独核对。": "Pull from here by default. Check the push destination separately.",
+  "不设上游。拉取时需指定来源，首次推送请选择目标。": "No upstream. Choose a pull source and a first push destination.",
+  "快进拉取会更新当前文件，不改变上游。分叉时先比较分支。": "Fast-forward pulls update files, not the upstream. Compare diverged branches first.",
+  "推送本地提交，不修改当前文件。": "Push commits without changing local files. ",
+  "无共同历史": "No shared history",
+  "本地跟踪记录": "Local tracking refs",
+  "不修改当前文件": "Working files unchanged",
+  "保留本地分支：": "Local branches kept: "
 }

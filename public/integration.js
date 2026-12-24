@@ -113,6 +113,7 @@ export function createIntegration({collaboration,api,context,dialog,esc,ico,butt
     dialog('分支比较','<div class="integration" id="branch-compare"><div class="compare-head"><strong>'+esc(repo.branch||repo.head.slice(0,8))+'</strong>'+ico('arrow-right')+
       '<select aria-label="比较目标" id="compare-target">'+choices.map(r=>'<option value="'+esc(r.ref)+'" '+(r===ref?'selected':'')+'>'+esc(r.name)+'</option>').join('')+'</select>'+
       '<strong>'+(ahead&&behind?'已分叉':ahead?'当前领先':behind?'当前落后':'提交一致')+'</strong></div>'+
+      '<div class="branch-base">共同祖先 · '+(data.bases.map(id=>id.slice(0,8)).join(', ')||'无共同历史')+'</div>'+
       '<div class="compare-logs">'+log('当前独有 · 领先',data.local,ahead)+log('目标独有 · 落后',data.incoming,behind)+'</div>'+
       '<h3>文件差异 · 当前 → 目标 <small>'+files.length+' 个文件</small><div class="spacer"></div>'+stats(...totals)+'</h3>'+
       '<div class="compare-files">'+(files.map(f=>'<div><span title="'+esc(f.path)+'">'+esc(f.path)+'</span>'+stats(f.added,f.removed)+'</div>').join('')||'<p>文件内容一致</p>')+'</div>'+
