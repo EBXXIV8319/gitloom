@@ -21,10 +21,16 @@ export function createAccounts({api,context,git,ico,esc,button,dialog,field,muta
     return select(id,label,(none?option('',none):'')+info.accounts.map(n=>option(n,n,n===account)).join(''))
   }
   const remoteSelect=()=>select('checkRemote','测试远程',remotes.map(r=>option(r.name,r.name,r.name===selectedRemote)).join(''))
+  let committing=false
+  function signatureForCommit(){
+    committing=true
+    scope='local'
+    return show('identity')
+  }
   function signature(){
     const global=scope==='global'
     return '<div class="auth-row">'+btn('local','folder','当前仓库',global?'':'active')+btn('global','user-round','全局',global?'active':'')+'</div>'+
-      note('提交署名不代表已登录 GitHub。'+(global?'全局设置影响本机其他仓库，仓库级配置优先。':'当前有效身份：'+(context().user||'未设置')+' · '+(context().email||'未设置')))+
+      note('姓名和邮箱会写入提交，与登录 GitHub 无关。'+(global?'全局设置影响本机其他仓库，仓库级配置优先。':'当前有效身份：'+(context().user||'未设置')+' · '+(context().email||'未设置')))+
       field('name','提交者姓名',global?info.globalName:context().user)+field('email','提交者邮箱',global?info.globalEmail:context().email)+
       '<div class="auth-row">'+btn('save','check','保存署名','primary')+'</div><hr><strong>系统 Git</strong>'+note(git().file)+button('chooseGit','folder-open','更换 git.exe','','更换 git.exe')
   }
@@ -66,7 +72,7 @@ export function createAccounts({api,context,git,ico,esc,button,dialog,field,muta
   }
   async function clone(){
     info=await api('accounts',{host})
-    frame('克隆仓库',field('cloneURL','仓库地址',pendingClone?.url||'','https://github.com/owner/project.git')+
+    frame('克隆仓库',note('克隆与推送使用 Git 传输账号。协作授权用于 API，能读取不代表能推送。')+field('cloneURL','仓库地址',pendingClone?.url||'','https://github.com/owner/project.git')+
       '<div class="auth-row host">'+field('clonePath','目标目录（新建或空目录）',pendingClone?.path||'','D:/projects/project')+btn('browse','folder-open','浏览')+'</div>'+
       accountList('cloneUser','HTTPS 账号 · '+host,'使用系统凭据')+
       '<div class="auth-row">'+btn('back','chevron-left','返回')+btn('cloneLogin','user-round','账号与授权')+btn('test','circle-check','测试连接')+'</div>','startClone','预览克隆')
@@ -87,7 +93,15 @@ export function createAccounts({api,context,git,ico,esc,button,dialog,field,muta
   }
   async function after(action,data){
     if(data.tool==='test')return
-    if(action==='identity')return show('identity')
+    if(action==='identity'){
+      if(committing&&context().user&&context().email){
+        committing=false
+        $('#modal').close()
+        $('#draft')?.focus()
+        return
+      }
+      return show('identity')
+    }
     if(['addRemote','editRemote','removeRemote'].includes(data.tool))return show('remotes')
     if(['login','logout'].includes(data.tool))return show('github')
     return show('transport')
@@ -138,7 +152,9 @@ export function createAccounts({api,context,git,ico,esc,button,dialog,field,muta
       }
       case 'clone':return clone()
       case 'cloneLogin':
-        pendingClone={url:val('cloneURL'),path:val('clonePath')}
+        const url=val('cloneURL')
+        if(url&& !/^(?:https:\/\/[\w.-]+\/|git@[\w.-]+:)[\w./-]+$/.test(url))throw Error('请使用不含凭据的仓库地址。')
+        pendingClone={url,path:val('clonePath')}
         return show('github')
       case 'back':return openDialog()
       case 'browse':{
@@ -163,5 +179,6 @@ export function createAccounts({api,context,git,ico,esc,button,dialog,field,muta
       case 'remove':return connect('removeRemote',{remote:el.dataset.name,confirmation:val('confirmRemote')})
     }
   }
-  return {show,run,retry,after}
+  $('#modal').addEventListener('close',()=>{committing=false;pendingClone=null})
+  return {show,run,retry,after,signatureForCommit}
 }

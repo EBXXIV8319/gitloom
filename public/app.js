@@ -381,6 +381,7 @@ function showDiff() {
       ${raw?`<div class="code"><pre class="conflict-code">${esc(raw)}</pre></div>`:empty('文件已删除或没有文本差异','file-text')}`
     return
   }
+  const both=state.view==='work'&&repo.files.some(f=>f.name===state.file&&![' ','?'].includes(f.x)&&f.y!==' ')
   const added=raw.match(/^\+/gm)?.length||0, removed=raw.match(/^-/gm)?.length||0
   const noCode=!raw?'没有文本差异':raw.startsWith('Binary files')?'二进制文件':null
   $('#diff').innerHTML=`<div class="diffbar">${ico('file-code-2',16)}<strong title="${esc(state.file)}">${esc(state.file.split('/').pop())}</strong>
@@ -388,6 +389,7 @@ function showDiff() {
   ${pageControls()}${state.view==='work'&&!noCode&&page.pages===1?`<button disabled data-act="op-selectedLines" title="${state.staged?'取消暂存选中行':'暂存选中行'}">${ico(state.staged?'minus':'plus',15)}${state.staged?'取消暂存':'暂存'} <span>0</span></button>`:''}
   <div class="seg">${button('unified','align-justify','统一视图',split?'':'on')}${button('split','columns-2','左右对比',split?'on':'')}</div>
   ${button('expand',state.expanded?'minimize-2':'maximize-2',state.expanded?'还原':'放大差异')}</div>
+  ${both?'<div class="version-choice">'+button('toggleVersion','columns-2','切换比较版本','',state.staged?'查看之后的修改':'查看本次提交版本')+'<span>'+(state.staged?'已暂存 · 即将提交':'暂存后又修改 · 不会提交')+'</span></div>':''}
   ${noCode?empty(noCode,'file-text'):`<div class="code"><div class="${split?'pair':''}">${diffRows()}</div></div>`}`
 }
 async function preview() {
@@ -417,9 +419,9 @@ function dialog(title,body,action,label) {
 }
 const field=(key,title,value='',placeholder='')=>`<label class="field">${title}<input id="${key}" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off"></label>`
 function openDialog() {
-  dialog('打开本地仓库',`<p>仅打开你信任的项目。提交和切换分支时可能执行仓库中的 Git 钩子。</p>
+  dialog('打开已有仓库',`<p><code>${esc(repo.cwd)}</code> · ${esc(branchName())}</p><p>仅打开你信任的项目。提交和切换分支时可能执行仓库中的 Git 钩子。</p>
     ${field('path','项目文件夹','','文件夹绝对路径')}
-    <div class="options">${windows?button('browse','folder-open','浏览文件夹','','浏览'):''}${button('net-clone','cloud-download','克隆仓库','','克隆仓库')}${button('init','folder-plus','初始化新仓库','','初始化仓库')}</div>
+    <div class="options">${windows?button('browse','folder-open','浏览文件夹','','浏览'):''}${button('net-clone','cloud-download','克隆仓库','','从远程克隆')}${button('init','folder-plus','初始化新仓库','','让 Git 管理这个文件夹')}</div>
     ${starred()}<h3>最近打开</h3>${recent().map((dir,i)=>`<button type="button" class="option" data-act="recent" data-i="${i}">${ico('folder-git-2')}<span>${esc(dir)}</span></button>`).join('')}
     ${button('demo','layers','打开练习仓库','option','练习仓库')}`,'choose','打开')
 }
@@ -680,7 +682,7 @@ async function act(action,el) {
     case 'init':
       target=val('path')
       if(!target) throw Error('请先选择一个已存在的文件夹。')
-      dialog('初始化 Git 仓库',`<p>将在 ${esc(target)} 创建 .git 目录。已有文件不会自动提交。</p>
+      dialog('初始化 Git 仓库',`<p>将在 ${esc(target)} 创建 .git 目录。不会自动提交或上传。</p>
         <label class="prune-option"><input type="checkbox" id="readme">创建 README.md</label>
         ${field('mit','MIT 许可证署名（留空不创建）')}
         <label class="field">.gitignore 模板<select id="ignoreTemplate"><option value="">不创建</option><option value="node">Node.js</option><option value="python">Python</option><option value="rust">Rust</option></select></label>`,'initialize','初始化')
@@ -789,6 +791,7 @@ async function act(action,el) {
       break
     }
     case 'confirmAbort':return mutate('abortOp',{operation:repo.operation,syncHint:'中止操作可能丢弃已编辑的冲突解决结果。'},'已中止操作')
+    case 'toggleVersion':state.staged=!state.staged;$('#list').innerHTML=workingList();return preview()
     case 'file':
       state.file=row.dataset.name
       state.staged=row.dataset.staged==='true'
@@ -809,7 +812,7 @@ async function act(action,el) {
     case 'stage':case 'unstage': return mutate(action,{name:row.dataset.name},action==='stage'?'已加入本次提交':'已取消暂存，文件内容不变')
     case 'commit':
       if(!draft.trim())throw Error('请先填写提交说明。')
-      if(!repo.email||!repo.user) return act('identity',el)
+      if(!repo.email||!repo.user) return accounts.signatureForCommit()
       return mutate('commit',{message:draft},'本地提交已完成')
     case 'put':
       if(!repo.files.length||!repo.head)throw Error('创建首次提交后，有未提交改动时才能贮藏。')

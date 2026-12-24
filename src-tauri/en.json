@@ -1444,5 +1444,21 @@
   "取消暂存，保留磁盘内容": "Unstage without changing files",
   "已在本机创建提交。未执行推送。": "Committed locally. No push performed.",
   "查看这次提交": "View commit",
-  "结果待确认": "Result unconfirmed"
+  "结果待确认": "Result unconfirmed",
+  "姓名和邮箱会写入提交，与登录": "Name and email are written into commits. Signing in to",
+  "无关。": "is separate.",
+  "克隆与推送使用": "Cloning and pushing use your",
+  "传输账号。协作授权用于": "transport identity. Collaboration uses the",
+  "能读取不代表能推送。": ". Read access does not imply write access.",
+  "请使用不含凭据的仓库地址。": "Use a repository URL without credentials.",
+  "切换比较版本": "Compare versions",
+  "查看之后的修改": "Show later edits",
+  "查看本次提交版本": "Show staged version",
+  "即将提交": "To be committed",
+  "暂存后又修改": "Edited after staging",
+  "打开已有仓库": "Open existing repository",
+  "从远程克隆": "Clone remote",
+  "让": "Start",
+  "管理这个文件夹": "in this folder",
+  "目录。不会自动提交或上传。": "folder. No automatic commit or upload."
 }
