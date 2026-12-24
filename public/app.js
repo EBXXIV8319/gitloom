@@ -185,6 +185,7 @@ function drawRows() {
     byId.get(ref.id).push(ref)
   }
   const header=`<div class="tr th"><span>${stash?'编号':'图谱'}</span><span>${stash?'贮藏说明':'提交信息'}</span><span>作者</span><span>${stash?'贮藏时间':'提交时间'}</span><span>哈希</span></div>`
+  const marks=state.comparison?.revision===repo.revision&&!stash?state.comparison.labels:null
   const renderRow=c=>{
     const g=chart.get(c.id)
     const refs=byId.get(c.id)||[]
@@ -194,7 +195,7 @@ function drawRows() {
     }).join('')
     return `<button class="tr row ${state.selected===entryKey(c)?'selected':''}" data-act="select" data-id="${entryKey(c)}" ${stash?`data-slot="${c.slot}" aria-haspopup="menu"`:''}>
     <span class="graph">${stash?`<code>stash@{${c.slot}}</code>`:q?ico('git-commit-horizontal'):`<svg width="${width}" height="42">${g.svg}</svg>`}</span>
-    <span class="title" title="${esc(c.title)}">${!stash&&c.id===repo.head?'<span class="badge here">我在这里</span>':''}${badges}<span>${esc(c.title)}</span></span>
+    <span class="title" title="${esc(c.title)}">${!stash&&c.id===repo.head?'<span class="badge here">我在这里</span>':''}${marks?.has(c.id)?'<span class="badge here">'+esc(marks.get(c.id))+'</span>':''}${badges}<span>${esc(c.title)}</span></span>
     <span class="author">${c.author?avatar(c.author):''}<span>${esc(c.author || '本地')}</span></span>
     <time title="${new Date(c.time*1000).toLocaleString()}">${age(c.time)}</time><code>${c.id.slice(0,7)}</code></button>`
   }
@@ -467,6 +468,7 @@ function showError(e) {
   } else dialog('未能完成操作',`<p>${esc(reason)}</p>`)
 }
 function reset() {
+  state.comparison=null
   ++seq
   Object.assign(state,{selected:'',file:'',filter:'',query:'',limit:150,expanded:false})
   app.classList.remove('drawer')
@@ -498,6 +500,7 @@ async function refresh(automatic=false) {
   const next=await api('state',{limit:state.limit,filter:state.filter,route:repo.revision})
   if(repo===previous&&repo.cwd===demo)next.lesson=await api('lesson')
   if(repo!==previous)return
+  if(automatic&&(busy||$('dialog[open]')||document.activeElement?.matches('input,textarea,select')||$('.line.marked')))return false
   if(next.revision===repo.revision){
     next.history=repo.history
     if(automatic&&next.lesson===repo.lesson&&next.index===repo.index&&next.operation===repo.operation&&JSON.stringify(next.files)===JSON.stringify(repo.files)&&JSON.stringify(next.stashes)===JSON.stringify(repo.stashes)&&JSON.stringify(next.remotes)===JSON.stringify(repo.remotes)&&next.user===repo.user&&next.email===repo.email){
@@ -514,7 +517,18 @@ const prefs=preferences({api,dialog,button,esc,toast,context:()=>repo,refresh,ru
 const terminal=createTerminal({api,ico,esc,context:()=>repo,complete,showLogs,viewCommit:()=>{reset();state.view='history';state.selected=repo.head;render()}})
 const journal=createJournal({api,esc,dialog,field,button,showLogs,mutate})
 const collaboration=createCollaboration({api,context:()=>repo,dialog,esc,button,field,mutate,open})
-const integration=createIntegration({api,context:()=>repo,dialog,esc,ico,button,mutate,collaboration})
+const integration=createIntegration({api,context:()=>repo,dialog,esc,ico,button,mutate,collaboration,showGraph:async(data,ref)=>{
+  modal.close()
+  const snapshot=repo.revision
+  reset()
+  state.view='history'
+  const labels=new Map()
+  data.local.forEach(c=>labels.set(c.id,'当前独有'))
+  data.incoming.forEach(c=>labels.set(c.id,ref.name+' · 目标独有'))
+  data.bases.forEach(id=>labels.set(id,'共同祖先'))
+  state.comparison={revision:snapshot,labels}
+  await refresh()
+}})
 const accounts=createAccounts({api,context:()=>repo,git:()=>gitInfo,ico,esc,button,dialog,field,mutate,openDialog})
 const actions=createActions({collaboration,api,context:()=>({repo,state,raw}),dialog,button,field,esc,ico,toast,mutate,selectRow})
 const branches=createBranches({context:()=>repo,button,ico,esc,dialog,field,stashMenu,api,actions})

@@ -44,6 +44,18 @@ fn summary(pr: &Value) -> Value {
         "from":pr["head"]["label"],"to":pr["base"]["ref"],"sha":pr["head"]["sha"]})
 }
 
+pub(crate) fn review(diff: &Value, base: &str, head: &str) -> Result<Value> {
+    let rows = diff["commits"].as_array().ok_or("无法核对远程提交。")?;
+    let paths = diff["files"].as_array().ok_or("无法核对远程文件。")?;
+    check(!rows.is_empty(), "没有新提交可供合并。")?;
+    let commits:Vec<_>=rows.iter().map(|c|json!({"id":c["sha"],"title":c["commit"]["message"].as_str().unwrap_or_default().lines().next()})).collect();
+    let files: Vec<_> = paths
+        .iter()
+        .map(|f| json!({"path":f["filename"],"status":f["status"]}))
+        .collect();
+    Ok(json!({"head":base,"id":head,"commits":commits,"files":files,"total":diff["total_commits"]}))
+}
+
 pub fn create_body(q: &Request, from: &str, to: &str) -> Result<Value> {
     check(
         !q.name.trim().is_empty()
@@ -122,7 +134,7 @@ impl Repo {
                         .collect(),
                 ))
             }
-            "create" => {
+            "review" | "create" => {
                 check(
                     q.confirmation == repo && !q.account.is_empty(),
                     "请确认目标仓库并选择账号。",
@@ -136,6 +148,30 @@ impl Repo {
                         .as_str()
                         .is_some_and(|s| s.eq_ignore_ascii_case(&q.account)),
                     "授权账号不匹配。",
+                )?;
+                let tip = |slug: &str, branch: &str| -> Result<String> {
+                    let data = github_request(
+                        "github.com",
+                        &format!(
+                            "repos/{slug}/git/ref/heads/{}",
+                            branch.split('/').map(encode).collect::<Vec<_>>().join("/")
+                        ),
+                        token.as_deref(),
+                        None,
+                    )?;
+                    let id = data["object"]["sha"].as_str().unwrap_or_default();
+                    check(crate::repo::valid_id(id), "无法核对远程提交。")?;
+                    Ok(id.to_owned())
+                };
+                let base = tip(&repo, &q.upstream)?;
+                let head = tip(&from, &q.source)?;
+                if q.tool == "review" {
+                    let diff = call(&format!("compare/{base}...{head}"), None)?;
+                    return review(&diff, &base, &head);
+                }
+                check(
+                    base == q.head && head == q.id,
+                    "远程分支已变化，请重新核对。",
                 )?;
                 Ok(summary(&call("pulls", Some(&body))?))
             }

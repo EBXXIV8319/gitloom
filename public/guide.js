@@ -20,6 +20,11 @@ export function createGuide({ico,esc,context,open,preview,navigate,run,openDialo
   const ctl=(key,icon,title,text='',cls='')=>'<button type="button" class="'+cls+'" data-guide="'+key+'" title="'+title+'" aria-label="'+title+'">'+(icon?ico(icon):'')+text+'</button>'
   function task(){
     const {repo}=context()
+    if(repo.lesson==='merged')return ['合并完成','两个分支的提交已保留。','project','打开自己的仓库']
+    if(repo.lesson==='team'){
+      if(repo.operation)return ['双人练习',repo.files.some(f=>f.conflict)?'解决 README.md 的冲突，或中止合并。':'文件已标记，继续合并才会创建提交。','menu','专题']
+      return ['双人练习','两个分支修改了同一行。本次合并将产生冲突。','mergeDemo','预览合并']
+    }
     const ready=repo.files.filter(f=>![' ','?'].includes(f.x))
     const wrong=ready.find(f=>f.name!=='README.md')
     const done=repo.lesson==='done'&&repo.files.length===2&&!ready.length&&['src/theme.ts','src/components/Footer.tsx'].every(n=>repo.files.some(f=>f.name===n))
@@ -27,7 +32,7 @@ export function createGuide({ico,esc,context,open,preview,navigate,run,openDialo
     if(repo.lesson!=='start'||repo.operation||!repo.files.some(f=>f.name==='README.md'))
       return ['进度不匹配','新副本不会覆盖现有练习。','fresh','新建练习副本']
     if(wrong)return ['选多了',wrong.name+' 不属于这次提交。取消暂存会保留文件内容。','undoPick','取消暂存']
-    if(ready.length)return ['核对并提交','只选中了 README.md。检查差异后填写提交说明，或用示例说明。','try','预览提交']
+    if(ready.length)return ['核对并提交','只选中了 README.md · 检查差异后填写提交说明，或用示例说明。','try','预览提交']
     return ['第一次提交','只提交 README.md 的构建说明。主题和页脚还没做好。','pick','选入本次提交（暂存）']
   }
   function resume(){
@@ -62,7 +67,7 @@ export function createGuide({ico,esc,context,open,preview,navigate,run,openDialo
   function menu(i=Math.max(0,current)){
     reading=i
     const [title,,summary,details,cmd]=lessons[i]
-    menuBox.innerHTML='<div class="modalhead"><h2>Git 练习教程</h2><div class="coach-actions">'+ctl('intro','play','第一次提交','第一次提交')+ctl('fresh','plus','新建练习副本','新建练习副本')+'</div>'+ctl('close','x','关闭教程目录')+'</div>'+
+    menuBox.innerHTML='<div class="modalhead"><h2>Git 练习教程</h2><div class="coach-actions">'+ctl('intro','play','第一次提交','第一次提交')+ctl('fresh','plus','新建练习副本','新建练习副本')+ctl('team','git-merge','双人练习','双人练习')+'</div>'+ctl('close','x','关闭教程目录')+'</div>'+
       '<div class="chapter-grid"><div class="chapter-list">'+lessons.map(([title],j)=>ctl(j,'',title,'<small>'+String(j+1).padStart(2,'0')+'</small>'+title,i===j?'chosen':'')).join('')+'</div>'+
       '<div class="chapter"><h2>'+title+'</h2><p>'+summary+'</p><pre>'+esc(cmd)+'</pre><p>'+details+'</p>'+
       '<div class="chapter-footer">'+(i?ctl('back','chevron-left','上一节'):'')+(i<lessons.length-1?ctl('forward','chevron-right','下一节'):'')+
@@ -97,6 +102,12 @@ export function createGuide({ico,esc,context,open,preview,navigate,run,openDialo
           menuBox.close()
           if(key==='fresh'||context().repo.cwd!==context().demo)await open('','demo',false,key==='fresh'?'fresh':'')
           return resume()
+        }
+        case 'team':menuBox.close();await open('','demo',false,'team');return resume()
+        case 'mergeDemo':{
+          const ref=context().repo.refs.find(r=>r.ref==='refs/heads/team/docs')
+          if(!ref)throw Error('进度不匹配')
+          return preview('tool',{tool:'merge',id:ref.id,upstream:ref.ref,guided:true})
         }
         case 'look':return focusFile('README.md')
         case 'pick':return preview('stage',{name:'README.md',guided:true})

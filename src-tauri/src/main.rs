@@ -270,7 +270,7 @@ impl Desktop {
         }
         if matches!(q.op.as_str(), "open" | "demo") {
             let repo = if q.op == "demo" {
-                practice::open(&self.data, exe, q.mode == "fresh")?
+                practice::open(&self.data, exe, &q.mode)?
             } else {
                 Repo::open(exe, &q.cwd, false)?
             };

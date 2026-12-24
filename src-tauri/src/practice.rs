@@ -2,9 +2,9 @@ use crate::{error::Result, process::Repo};
 use chrono::{Duration, Utc};
 use std::{fs, path::Path};
 
-pub fn open(data: &Path, exe: &Path, fresh: bool) -> Result<Repo> {
+pub fn open(data: &Path, exe: &Path, mode: &str) -> Result<Repo> {
     let marker = data.join("practice.json");
-    if !fresh {
+    if !matches!(mode, "fresh" | "team") {
         if let Ok(bytes) = fs::read(&marker) {
             if let Ok(folder) = serde_json::from_slice::<String>(&bytes) {
                 if regex::Regex::new(r"^practice-[a-zA-Z0-9]+[\\/]aurora-web$")
@@ -168,15 +168,23 @@ export function Navbar() {
     commit(12, 0, "feat: 优化导航栏在移动端的交互体验", nav, &mobile)?;
     repo.run(&["remote", "add", "origin", "../origin.git"])?;
     repo.run(&["push", "-u", "origin", "main", "develop"])?;
-    write("src/theme.ts", "export const accent = \"#00a885\"")?;
-    write(
-        "src/components/Footer.tsx",
-        "export const Footer = () => <footer>Aurora Web</footer>",
-    )?;
-    write(
-        "README.md",
-        "# Aurora Web\n\n## 本地开发\n\nnpm run dev\n\n## 构建\n\nnpm run build",
-    )?;
+    if mode == "team" {
+        repo.run(&["switch", "-c", "team/docs"])?;
+        commit(5, 1, "docs: setup", "README.md", "# Aurora Web Team")?;
+        repo.run(&["switch", "main"])?;
+        commit(4, 0, "docs: setup", "README.md", "# Aurora Web Desktop")?;
+        fs::write(repo.root.join(".git/gitloom-team"), repo.head()?.1)?;
+    } else {
+        write("src/theme.ts", "export const accent = \"#00a885\"")?;
+        write(
+            "src/components/Footer.tsx",
+            "export const Footer = () => <footer>Aurora Web</footer>",
+        )?;
+        write(
+            "README.md",
+            "# Aurora Web\n\n## 本地开发\n\nnpm run dev\n\n## 构建\n\nnpm run build",
+        )?;
+    }
     fs::write(repo.root.join(".git/gitloom-start"), repo.head()?.1)?;
     fs::write(
         marker,
@@ -219,6 +227,25 @@ pub fn verify(data: &Path, repo: &Repo) -> Result<()> {
 
 pub fn progress(data: &Path, repo: &Repo) -> Result<&'static str> {
     verify(data, repo)?;
+    if let Ok(initial) = fs::read_to_string(repo.root.join(".git/gitloom-team")) {
+        let (branch, head) = repo.head()?;
+        if branch != "main" {
+            return Ok("other");
+        }
+        if head == initial {
+            return Ok("team");
+        }
+        let team = repo.run(&["rev-parse", "refs/heads/team/docs"])?;
+        return Ok(
+            if repo.run(&["show", "-s", "--format=%P", "HEAD"])?.trim()
+                == format!("{initial} {}", team.trim())
+            {
+                "merged"
+            } else {
+                "other"
+            },
+        );
+    }
     let Ok(start) = fs::read_to_string(repo.root.join(".git/gitloom-start")) else {
         return Ok("other");
     };

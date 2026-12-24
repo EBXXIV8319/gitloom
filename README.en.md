@@ -9,11 +9,13 @@ A portable Windows Git client. Inspect the graph, stage changes and see what a c
 ## Start
 
 1. Use Windows 10 1809 or newer (x64), [Git for Windows 2.28+](https://git-scm.com/install/windows) and [WebView2 Evergreen](https://developer.microsoft.com/microsoft-edge/webview2/). Compare the ZIP's SHA-256 with the release checksum. Extract to a writable folder and run GitLoom.exe.
-2. Pick English or Simplified Chinese. Choose a trusted git.exe if detection fails. The 12-step tutorial uses a real local practice repository with a local remote. Open your own project from the repository menu. GitLoom restores the last workspace next time.
+2. Pick English or Simplified Chinese. Choose a trusted git.exe if detection fails. Start with a README-only commit. The guide checks repository state when you return. Use Topics to start a fresh copy or a two-branch conflict exercise. The 12 optional lessons use a real local practice repository with a local remote. Open your own project from the repository menu. GitLoom restores the last workspace next time.
 3. Select files or folders to stage. Right-click branches for comparison, tracking, merge and deletion. Select a stash to apply, pop or drop it. Use the terminal for other Git commands. Review the path and arguments before execution. Stop interrupts a running command; it does not roll back completed steps.
 4. Open Preferences beside Collaboration to change language (reloads the window), automatic refresh, fetch interval and update checks. Anonymous startup checks query the latest stable GitHub release and never install anything. Offline or private releases may be unavailable.
 
 ## Workflows
+
+Compare staged and later edits to the same file before committing. Use History to explore recovery choices. Inspect diagnostics before sharing. PR review lists commits and files from pushed branches and checks both tips again before creating a request. It does not push or merge.
 
 Compare the selected branch with the current one before integrating changes.
 
@@ -40,6 +42,6 @@ cargo test --manifest-path src-tauri/Cargo.toml --release --locked
 .\build.ps1 -SideBySide
 ```
 
-The first build downloads locked dependencies. Cargo generates the English UI and embeds both languages. No npm or Tauri CLI required. Find the executable in `dist\1.0.0\GitLoom` and the ZIP and SHA-256 file in `dist`. Use `-SkipZip` for just the folder. Node.js 22+ is optional for `node --test test/impact.mjs`.
+The first build downloads locked dependencies. Cargo generates the English UI and embeds both languages. No npm or Tauri CLI required. Find the executable in `dist\1.5.0\GitLoom` and the ZIP and SHA-256 file in `dist`. Use `-SkipZip` for just the folder. Node.js 22+ is optional for `node --test test/impact.mjs`.
 
 GitLoom is [MIT licensed](LICENSE). See LICENSE.lucide, the xterm licenses in public/vendor and the packaged THIRD-PARTY.txt for dependencies.

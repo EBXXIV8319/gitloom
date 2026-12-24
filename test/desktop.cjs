@@ -1,0 +1,92 @@
+// Optional Windows smoke test. Close other GitLoom instances before running.
+const { chromium } = require(process.env.GITLOOM_PLAYWRIGHT || 'playwright-core')
+const { spawn, execFileSync } = require('node:child_process')
+const { copyFileSync, mkdtempSync, readFileSync } = require('node:fs')
+const { join } = require('node:path')
+const { tmpdir } = require('node:os')
+const { setTimeout: delay } = require('node:timers/promises')
+const assert = require('node:assert/strict')
+
+async function test(executable) {
+  const base = mkdtempSync(join(tmpdir(), 'gitloom-smoke-'))
+  const exe = join(base, 'GitLoom.exe')
+  copyFileSync(executable, exe)
+  const port = 20000 + Math.floor(Math.random() * 20000)
+  const url = 'http://127.0.0.1:' + port
+  const child = spawn(exe, [], {
+    cwd: base,
+    env: {
+      ...process.env,
+      GIT_CONFIG_GLOBAL: join(base, 'testconfig'),
+      GIT_CONFIG_NOSYSTEM: '1',
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=' + port
+    }
+  })
+  let browser
+  try {
+    for (let i = 0; i < 150; i++) {
+      assert.equal(child.exitCode, null, 'GitLoom exited. Close other instances first.')
+      if (await fetch(url + '/json/version').then(r => r.ok, () => false)) break
+      await delay(150)
+    }
+    browser = await chromium.connectOverCDP(url, { timeout: 5000 })
+    const ctx = browser.contexts()[0]
+    const page = ctx.pages()[0] || await ctx.waitForEvent('page')
+    const guide = key => page.click('[data-guide=' + key + ']')
+    const cmd = key => page.click('.term-actions [data-cmd=' + key + ']')
+    const git = (...args) => execFileSync('git', args, {
+      cwd: join(base, 'Data', JSON.parse(readFileSync(join(base, 'Data/practice.json')))),
+      encoding: 'utf8'
+    }).trim()
+    const execute = async action => {
+      await action()
+      await cmd('execute')
+      await page.waitForSelector('#terminal[data-mode=done]')
+      assert.match(await page.innerText('.term-actions'), /退出码 0/)
+      await cmd('close')
+    }
+
+    const chinese = page.locator('[data-lang="zh-CN"]')
+    await chinese.waitFor()
+    await page.keyboard.press('Tab')
+    const contrast = async () => {
+      const ratio = await chinese.evaluate(el => {
+        const style = getComputedStyle(el)
+        const luminance = color => color.match(/\d+/g).map(x => +x / 255)
+          .map(x => x <= .04045 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4)
+          .reduce((sum, x, i) => sum + x * [.2126, .7152, .0722][i], .05)
+        const r = luminance(style.color) / luminance(style.backgroundColor)
+        return Math.max(r, 1 / r)
+      })
+      assert.ok(ratio >= 4.5, 'Language button contrast ' + ratio)
+    }
+    await contrast()
+    await chinese.hover()
+    await delay(180)
+    await contrast()
+    await page.mouse.down()
+    await contrast()
+    await page.mouse.up()
+    await page.waitForSelector('[data-guide=pick]')
+    const initial = git('rev-parse', 'HEAD')
+    await execute(() => page.click('[data-name="src/theme.ts"] [data-act=stage]'))
+    await execute(() => guide('undoPick'))
+    await execute(() => guide('pick'))
+    await guide('try')
+    await cmd('close')
+    assert.equal(git('rev-parse', 'HEAD'), initial)
+    await page.reload()
+    await execute(() => guide('try'))
+    await page.waitForSelector('[data-guide=project]')
+    assert.equal(git('diff', '--name-only', 'HEAD^', 'HEAD'), 'README.md')
+    assert.equal(git('rev-parse', 'origin/main'), initial)
+    assert.match(git('status', '--porcelain'), /src\/theme\.ts/)
+    assert.match(git('status', '--porcelain'), /Footer\.tsx/)
+    console.log('First commit passed:', base)
+  } finally {
+    await browser?.close()
+    child.kill()
+  }
+}
+
+test(process.argv[2]).catch(err => { console.error(err); process.exitCode = 1 })

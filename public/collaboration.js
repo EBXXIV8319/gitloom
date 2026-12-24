@@ -172,7 +172,16 @@ export function createCollaboration({api,context,dialog,esc,button,field,mutate,
         from=val('prFrom');to=val('prTo');source=val('prSource');base=val('prBase')
         post={source,upstream:base,name:val('prTitle'),message:val('prMessage'),confirmation:remote(to).slug}
         if(!account||!source||!base||!post.name)throw Error('请选择已授权账号并填写标题、源分支和目标分支。')
+        const review=await request('review',post)
+        post.head=review.head
+        post.id=review.id
+        const items=review.commits.map(c=>esc(c.id.slice(0,8)+' '+c.title)).join('<br>')
+        const files=review.files.map(f=>esc(f.status+' '+f.path)).join('<br>')
         return frame('<h3>确认发布 PR</h3>'+note('账号：'+account+'\n'+remote(from).slug+':'+source+' → '+remote(to).slug+':'+base)+
+          note('仅使用已推送的分支。创建请求不会推送本地改动，也不会自动合并。')+
+          '<details open><summary>提交 · '+review.commits.length+' / '+esc(review.total)+'</summary><p>'+items+'</p></details>'+
+          '<details open><summary>文件 · '+review.files.length+'</summary><p>'+files+'</p></details>'+
+          (review.files.length>=300||review.total>review.commits.length?note('列表可能不完整，请在网页复核。'):'')+
           '<strong>'+esc(post.name)+'</strong>'+note(post.message)+row(btn('editPost','chevron-left','返回编辑'),gap,btn('publish','git-pull-request','发布至 GitHub','primary')))
       case 'publish':pr=await request('create',post);return detail()
     }

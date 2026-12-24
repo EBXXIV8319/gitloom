@@ -1497,5 +1497,18 @@
   "可能失去独有提交。可先比较分支或保留恢复点。": "Unique commits could be lost. Compare first or keep a recovery point.",
   "将删除全部贮藏。可先恢复到新分支。": "All stashes will be lost. Restore to a new branch first.",
   "未提交的内容可能丢失。可先贮藏或另存副本。": "Uncommitted changes may be lost. Stash or back up first.",
-  "将覆盖暂存区与工作区。可改用保留修改的重置。": "This replaces staged and working changes. Consider a softer reset."
+  "将覆盖暂存区与工作区。可改用保留修改的重置。": "This replaces staged and working changes. Consider a softer reset.",
+  "合并完成": "Merge complete",
+  "两个分支的提交已保留。": "Both commit histories are preserved.",
+  "双人练习": "Team exercise",
+  "解决": "Resolve the conflict in",
+  "的冲突，或中止合并。": "or abort this merge.",
+  "文件已标记，继续合并才会创建提交。": "Files marked. Continue merging to create a commit.",
+  "两个分支修改了同一行。本次合并将产生冲突。": "Both branches edited the same line. This merge will conflict.",
+  "预览合并": "Preview merge",
+  "编辑完成，尚未暂存": "Edited, not staged",
+  "仅使用已推送的分支。创建请求不会推送本地改动，也不会自动合并。": "Only pushed commits are included. A pull request does not push local changes or merge them.",
+  "文件": "Files",
+  "列表可能不完整，请在网页复核。": "The list may be incomplete. Review on the web.",
+  "在图谱中查看": "Show in graph"
 }

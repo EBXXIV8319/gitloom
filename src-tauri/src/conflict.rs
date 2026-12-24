@@ -157,6 +157,32 @@ impl Repo {
         result["binary"] = json!(binary);
         result["index"] = json!(self.index()?);
         if q.op == "conflictView" {
+            let incoming = match q.operation.as_str() {
+                "merge" => "MERGE_HEAD",
+                "rebase" => "REBASE_HEAD",
+                "cherry-pick" => "CHERRY_PICK_HEAD",
+                _ => "",
+            };
+            if !incoming.is_empty() {
+                if let Ok(id) = self.run(&["rev-parse", "--verify", incoming]) {
+                    let id = id.trim();
+                    let name = self
+                        .run(&[
+                            "for-each-ref",
+                            "--points-at",
+                            id,
+                            "--format=%(refname:short)",
+                            "refs/heads",
+                            "refs/remotes",
+                        ])
+                        .unwrap_or_default();
+                    result["incoming"] = json!(format!(
+                        "{} {}",
+                        name.lines().next().unwrap_or(incoming),
+                        &id[..8]
+                    ));
+                }
+            }
             result["renames"] = json!(self.conflict_renames(q));
         }
         Ok(result)

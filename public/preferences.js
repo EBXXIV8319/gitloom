@@ -1,12 +1,13 @@
 export function preferences({api,dialog,button,esc,toast,context,refresh,run,idle}){
   const $=id=>document.getElementById(id)
-  let next=0,running=false,checking=false,status='',current='',loading=false
+  let next=0,running=false,checking=false,status='',current='',loading=false,dirty=false
   const interval=()=>Number(localStorage.getItem('fetch:'+current)||0)
   const schedule=()=>{next=Date.now()+interval()*60000}
   const link=(key,icon,title)=>button('pref-'+key,icon,title,'',title)
   function opened(){
     current=context().cwd
     running=false
+    dirty=false
     schedule()
   }
   async function check(){
@@ -80,7 +81,10 @@ export function preferences({api,dialog,button,esc,toast,context,refresh,run,idl
     try{
       if(running)await poll()
       else if(interval()&&Date.now()>=next&&context().remotes.length&&idle())await fetchNow()
-      else if(idle()&&localStorage.watch!=='off'&&await api('changed')&&idle())await run(()=>refresh(true))
+      else if(idle()&&localStorage.watch!=='off'){
+        dirty=dirty||await api('changed')
+        if(dirty&&idle())dirty=await refresh(true)===false
+      }
     }catch{schedule()}finally{loading=false}
   },1200)
   if(localStorage.updates!=='off')setTimeout(check,3500)
