@@ -293,12 +293,23 @@ impl Desktop {
             self.current = Some(repo.root);
             return Ok(result);
         }
-        if self.current.as_ref() != Some(&q.cwd) {
-            return Err("请重新打开仓库".into());
-        }
+        // No implicit practice repository: allow only the project chooser before opening a workspace.
+        let root = match &self.current {
+            Some(path) if path == &q.cwd => path.clone(),
+            None if q.cwd.as_os_str().is_empty()
+                && (matches!(q.op.as_str(), "cancel" | "execute" | "accounts")
+                    || q.op == "prepare"
+                        && (q.action == "init"
+                            || q.action == "connection"
+                                && matches!(q.tool.as_str(), "clone" | "test"))) =>
+            {
+                self.data.clone()
+            }
+            _ => return Err("请重新打开仓库".into()),
+        };
         let repo = Repo {
             exe: exe.clone(),
-            root: q.cwd.clone(),
+            root,
         };
         match q.op.as_str() {
             "lesson" => Ok(json!(

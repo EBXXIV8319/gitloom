@@ -43,6 +43,12 @@ export function explain(args,action,data={},current=''){
     if(arg==='-m')label=cmd==='branch'?'重命名分支':cmd==='cherry-pick'||cmd==='revert'?'指定主线父提交':'指定说明'
     if(arg==='-u')label=cmd==='push'?'推送成功后设置上游':cmd==='stash'?'包括未跟踪文件':'更新已跟踪文件'
     if(arg==='-d')label='删除指定引用'
+    if(cmd==='branch'){
+      if(arg==='-c'||arg==='--copy')label='复制分支及配置，不切换'
+      if(arg==='-C')label='强制复制，可覆盖同名分支'
+      if(arg==='-D')label='强制删除，可能丢失提交'
+      if(arg==='-u')label='指定上游'
+    }
     if(arg==='--force-with-lease'||arg.startsWith('--force-with-lease='))label=options['--force-with-lease']
     if(!label&&i===rest.length-1&&['merge','rebase','reset','cherry-pick','revert'].includes(cmd)&&!arg.startsWith('-'))label='目标版本'
     if(label)parts.push([arg,label])
@@ -64,7 +70,8 @@ export function explain(args,action,data={},current=''){
       if(has('-C','-B','--force-create','--discard-changes','-f','--force'))impact.risk=3
     }
   }else if(cmd==='branch'){
-    if(has('-vv','--list')||!rest.length)impact.risk=1
+    if(has('-c','-C','--copy'))set({branch:'复制分支及配置，不切换',upstream:'复制原分支配置',risk:has('-C','-f','--force')?3:2})
+    else if(has('-vv','--list','-a','-r','--show-current','--merged','--no-merged','--contains')&&!has('-d','-D','--delete','-m','-M','-f')||!rest.length)impact.risk=1
     else if(has('--set-upstream-to','--unset-upstream'))impact.upstream=has('--unset-upstream')?'取消跟踪':'设置为 '+(data.source||data.upstream||rest[1])
     else if(has('-d','-D','--delete'))set({branch:'删除 '+last,upstream:'移除该分支跟踪设置',risk:has('-D','-f','--force')?3:2})
     else if(has('-m','-M'))impact.branch='重命名为 '+last

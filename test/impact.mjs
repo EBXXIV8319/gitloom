@@ -25,3 +25,11 @@ test('remote writes, upstream changes, branch deletion and unknown commands',()=
   assert.equal(explain(['branch','-D','--','old'],'forceDeleteBranch').risk,3)
   assert.equal(explain(['custom-alias'],'manual').remote,'未知')
 })
+
+test('branch copies do not switch, and overwriting a branch is high risk',()=>{
+  const copy=explain(['branch','-c','backup'],'manual',{},'main')
+  assert.match(copy.parts[1][1],/复制/)
+  assert.equal(copy.work,'不变')
+  assert.equal(explain(['branch','-C','backup'],'manual',{},'main').risk,3)
+  assert.equal(explain(['branch','-a'],'manual',{},'main').branch,'不变')
+})

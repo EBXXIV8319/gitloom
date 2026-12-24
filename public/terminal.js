@@ -12,6 +12,31 @@ const descriptions = {
   lfs:'大文件', gc:'维护', help:'帮助'
 }
 
+const flags={
+  branch:{
+    '-c':'复制分支及配置，不切换','-C':'强制复制，可覆盖同名分支','-m':'重命名分支','-M':'强制重命名，可覆盖同名分支',
+    '-a':'列出本地和远程跟踪分支','-r':'列出远程跟踪分支','-vv':'显示最近提交和上游','--show-current':'显示当前分支名',
+    '-d':'删除已合并分支','-D':'强制删除，可能丢失提交','--merged':'列出已合并分支','--no-merged':'列出未合并分支',
+    '--contains':'包含指定提交的分支','--track':'建立上游','--no-track':'不建立上游','--set-upstream-to':'指定上游','--unset-upstream':'取消上游跟踪'
+  },
+  switch:{'-c':'新建并切换分支','-C':'重置或新建分支并切换','--track':'建立上游','--no-track':'不建立上游','--detach':'分离检出'},
+  checkout:{'-b':'新建并切换分支','--ours':'采用当前版本','--theirs':'采用传入版本'},
+  status:{'-s':'精简输出','-b':'显示分支信息','--ignored':'显示忽略项'},
+  diff:{'--cached':'查看已暂存差异','--stat':'查看改动统计','--name-only':'只显示文件名'},
+  log:{'--oneline':'每条提交一行','--graph':'绘制分支图','--all':'所有引用','-n':'限制记录条数'},
+  add:{'-p':'逐块暂存','-A':'暂存所有变化','-u':'更新已跟踪文件'},
+  commit:{'-m':'指定提交说明','--amend':'替换最近提交','--dry-run':'仅检查提交范围'},
+  fetch:{'--all':'抓取所有远程','--prune':'清理失效记录','--dry-run':'仅预览'},
+  pull:{'--ff-only':'仅快进','--rebase':'变基后更新'},
+  push:{'-u':'推送并设置上游','--dry-run':'仅预览','--force-with-lease':'检查远程位置后强制推送'},
+  merge:{'--squash':'压缩合并到暂存区','--ff-only':'仅快进','--abort':'中止合并','--continue':'继续合并'},
+  reset:{'--soft':'保留暂存和工作区','--mixed':'保留工作区','--hard':'覆盖工作区，可能丢失修改'},
+  restore:{'--staged':'取消暂存','--source':'指定还原来源'},
+  tag:{'-a':'创建附注标签','-d':'删除本地标签','-l':'列出标签'},
+  stash:{push:'保存改动',list:'列出贮藏',apply:'恢复并保留副本',pop:'恢复成功后移除副本',drop:'删除贮藏'},
+  rebase:{'-i':'交互式变基','--abort':'中止变基','--continue':'继续变基'}
+}
+
 export function createTerminal({api,ico,esc,context,complete,showLogs,viewCommit}) {
   const box=document.querySelector('#terminal')
   const find=selector=>box.querySelector(selector)
@@ -56,7 +81,20 @@ export function createTerminal({api,ico,esc,context,complete,showLogs,viewCommit
     plan=job=diagnostic=null
   }
   function choices(){
-    const text=find('#cmdline').value.trim().replace(/^git\s*/i,'').toLowerCase()
+    const raw=find('#cmdline').value.trimStart().replace(/^git(?:\s+|$)/i,'')
+    const command=raw.split(/\s/)[0]
+    const options=Object.hasOwn(flags,command)?flags[command]:null
+    const list=find('.cmd-list')
+    list.classList.toggle('flag-list',!!options)
+    find('.cmd-head strong').textContent=options?'git '+command+' · 常用参数':'本机 Git 命令'
+    if(options){
+      const partial=raw.match(/\s(-[^\s]*)$/)?.[1]||''
+      const pairs=Object.entries(options).filter(([flag])=>flag.startsWith(partial))
+      find('.cmd-count').textContent=command==='branch'?'git branch -c [old] new':command==='switch'?'git switch -c new [start]':''
+      list.innerHTML=pairs.map(([flag,title])=>'<button type="button" data-flag="'+flag+'"><code>'+flag+'</code><span>'+title+'</span></button>').join('')
+      return
+    }
+    const text=raw.toLowerCase()
     const items=catalog.filter(s=>s.includes(text)||(descriptions[s]||'').includes(text))
     find('.cmd-list').innerHTML=items.map(s=>'<button data-git="'+esc(s)+'"><code>'+esc(s)+'</code><span>'+esc(descriptions[s])+'</span></button>').join('')
     find('.cmd-count').textContent=items.length+' 条命令'
@@ -195,7 +233,13 @@ export function createTerminal({api,ico,esc,context,complete,showLogs,viewCommit
     if(!el||el.disabled)return
     const key=el.dataset.cmd
     try{
-      if(el.dataset.git){
+      if(el.dataset.flag){
+        const input=find('#cmdline')
+        const prefix=input.value.replace(/\s-[^\s]*$/,'').trimEnd()
+        input.value=prefix+' '+el.dataset.flag+' '
+        input.focus()
+        choices()
+      }else if(el.dataset.git){
         const input=find('#cmdline')
         input.value='git '+el.dataset.git+' '
         input.focus()

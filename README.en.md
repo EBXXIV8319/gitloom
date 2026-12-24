@@ -9,9 +9,9 @@ A portable Windows Git client. Inspect the graph, stage changes and see what a c
 ## Start
 
 1. Use Windows 10 1809 or newer (x64), [Git for Windows 2.28+](https://git-scm.com/install/windows) and [WebView2 Evergreen](https://developer.microsoft.com/microsoft-edge/webview2/). Compare the ZIP's SHA-256 with the release checksum. Extract to a writable folder and run GitLoom.exe.
-2. Pick English or Simplified Chinese. Choose a trusted git.exe if detection fails. Start with a README-only commit. The guide checks repository state when you return. Use Topics to start a fresh copy or a two-branch conflict exercise. The 12 optional lessons use a real local practice repository with a local remote. Open your own project from the repository menu. GitLoom restores the last workspace next time.
+2. Pick English or Simplified Chinese. Choose a trusted git.exe if detection fails. Choose an existing repository or enter practice. Only the second choice creates the practice repository. Start with a README-only commit. The guide checks repository state when you return. Use Topics to start a fresh copy or a two-branch conflict exercise. The 12 optional lessons use a real local practice repository with a local remote. Open your own project from the repository menu. GitLoom restores the last workspace next time.
 3. Select files or folders to stage. Right-click branches for comparison, tracking, merge and deletion. Select a stash to apply, pop or drop it. Use the terminal for other Git commands. Review the path and arguments before execution. Stop interrupts a running command; it does not roll back completed steps.
-4. Open Preferences beside Collaboration to change language (reloads the window), automatic refresh, fetch interval and update checks. Anonymous startup checks query the latest stable GitHub release and never install anything. Offline or private releases may be unavailable.
+4. Open Settings in the lower left and select Preferences to change language (reloads the window), automatic refresh, fetch interval and update checks. Anonymous startup checks query the latest stable GitHub release and never install anything. Offline or private releases may be unavailable.
 
 ## Workflows
 

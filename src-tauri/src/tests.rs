@@ -1400,7 +1400,23 @@ fn error_guidance() {
             "本地",
         ),
         ("push", "remote: GH006: Protected branch", "受保护"),
-        ("pull", "permission denied", "尚未确定"),
+        ("pull", "permission denied", "拒绝访问"),
+        (
+            "merge",
+            "Local changes would be overwritten by merge",
+            "本地修改",
+        ),
+        (
+            "push",
+            "fatal: Could not resolve host: example.test",
+            "远程主机名",
+        ),
+        ("branch", "error: The branch is not fully merged", "未合并"),
+        (
+            "status",
+            "progress\nfatal: bad revision HEAD",
+            "bad revision",
+        ),
         ("push", "[rejected] non-fast-forward", "快进"),
     ] {
         let result = error::response(

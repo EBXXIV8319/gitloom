@@ -268,3 +268,29 @@ main:has(#coach:empty) { grid-template-rows:66px minmax(0,1fr) }
 .badge.here{--badge:var(--accent);font-weight:600}
 .branch-base{font-size:13px;color:var(--ink);margin-top:6px}
 #branch-menu .menu-sub{font-size:12px;color:var(--ink)}
+.welcome { width:min(390px,90%) }
+.welcome h1 { margin:8px 0 24px }
+.welcome .option { height:54px; padding-inline:14px; border:1px solid var(--line); margin-bottom:12px; gap:12px; font-weight:500 }
+.welcome .option .icon:first-child { color:var(--accent) }
+.welcome .option .icon:last-child { margin-left:auto }
+.welcome .option:hover { background:var(--highlight);border-color:var(--accent) }
+#modal:has(.settings-tabs) { width:min(630px,94vw) }
+.settings-tabs { flex-wrap:wrap }
+.settings-tabs button { flex:1 0 auto }
+#modal .operation-help { color:var(--ink);line-height:1.75; padding:10px 13px;background:var(--highlight);border-left:3px solid var(--accent) }
+#diagnostic { width:min(920px,95vw) }
+.log-grid { display:grid;grid-template-columns:minmax(190px,30%) minmax(0,1fr);height:min(55vh,490px);border-block:1px solid var(--line) }
+.log-list,.log-detail { overflow:auto;overflow-wrap:anywhere;min-width:0 }
+.log-list { padding:12px 10px 12px 0;border-right:1px solid var(--line) }
+.log-list>strong { display:block;padding:0 10px 8px }
+.log-list button { display:grid;grid-template-columns:minmax(0,1fr);height:auto;gap:3px;white-space:normal;text-align:left;padding:10px;width:100%;font-size:13px }
+.log-list button[aria-current=true] { background:var(--active) }
+.log-list small { color:var(--ink);font-size:12px }
+.log-list span { white-space:nowrap;text-overflow:ellipsis;overflow:hidden }
+.log-detail { padding:0 12px 12px 20px }
+.log-detail .log-excerpt { max-height:110px; overflow:auto;white-space:pre-wrap;color:var(--text) }
+.cmd-list.flag-list { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.cmd-list.flag-list button { height:auto;min-height:42px;white-space:normal;gap:8px;text-align:right }
+.cmd-list.flag-list code { flex:none }
+.cmd-list.flag-list span { color:var(--ink) }
+@media(max-width:950px){.cmd-list.flag-list{grid-template-columns:1fr}}

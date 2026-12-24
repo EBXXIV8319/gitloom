@@ -107,7 +107,35 @@ fn matches(pattern: &str, s: &str) -> bool {
     Regex::new(pattern).unwrap().is_match(s)
 }
 fn advice(s: &str, cmd: &str, code: &Value) -> [&'static str; 3] {
-    let remote = matches!(cmd, "fetch" | "push" | "pull");
+    let remote = matches!(cmd, "fetch" | "push" | "pull" | "clone");
+    if matches(r"(?i)not a git repository", s) {
+        return [
+            "该路径不是仓库",
+            "检查选择的目录是否包含项目的版本记录。",
+            "已有项目请选择正确的仓库目录；新项目可先初始化。",
+        ];
+    }
+    if matches(r"(?i)would be overwritten by (checkout|merge|switch)", s) {
+        return [
+            "本地修改会被覆盖",
+            "按下方文件列表核对未提交的内容。",
+            "先提交或贮藏要保留的改动，再重新预览。",
+        ];
+    }
+    if matches(r"(?i)not fully merged|is not merged", s) {
+        return [
+            "分支仍有未合并的提交",
+            "先比较目标分支与当前分支的独有提交。",
+            "保留需要的提交，合并后再尝试普通删除。",
+        ];
+    }
+    if matches(r"(?i)could not resolve host|could not resolve hostname", s) {
+        return [
+            "无法解析远程主机名",
+            "核对远程地址中的主机名。",
+            "确认网络和代理能访问该主机，再重新连接。",
+        ];
+    }
     if matches(
         r"(?i)index\.lock.*(?:file exists|已存在)|another git process",
         s,
@@ -232,7 +260,7 @@ fn advice(s: &str, cmd: &str, code: &Value) -> [&'static str; 3] {
             )
         {
             return [
-                "访问被拒绝，来源尚未确定",
+                "读取或写入时被拒绝访问",
                 "展开日志，确认是远程服务拒绝登录，还是本机路径无法读写。",
                 "远程错误请核对账号和仓库权限；本地错误请关闭占用文件的程序并检查目录权限。",
             ];
@@ -248,9 +276,9 @@ fn advice(s: &str, cmd: &str, code: &Value) -> [&'static str; 3] {
         ];
     }
     [
-        "操作未完成，原因尚未确定",
-        "先刷新仓库，检查改动和提交状态。",
-        "查看下方日志中的 error 或 fatal 信息；需要协助时可复制诊断信息。",
+        "命令执行失败",
+        "核对下方报错中的路径、分支和命令参数。",
+        "刷新仓库确认哪些改动已经生效，修正后再预览。",
     ]
 }
 pub fn list(data: &Path) -> Vec<Value> {
@@ -268,7 +296,7 @@ pub fn response(error: Error, q: &Request, data: &Path) -> Value {
     let [title, step1, step2] = advice(&detail, &error.command, &error.code);
     let remedy = match title {
         "暂存区被锁定" => "refresh",
-        "分支无法直接快进" => "compare",
+        "分支无法直接快进" | "分支仍有未合并的提交" => "compare",
         "未设置提交身份" => "identity",
         "SSH 身份验证失败"
         | "远程登录未通过"
@@ -276,6 +304,18 @@ pub fn response(error: Error, q: &Request, data: &Path) -> Value {
         | "远程分支受保护"
         | "找不到远程仓库或分支" => "transport",
         _ => "",
+    };
+    let summary = if title == "命令执行失败" {
+        let lines = || detail.lines().map(str::trim).filter(|s| !s.is_empty());
+        lines()
+            .find(|s| s.starts_with("fatal:") || s.starts_with("error:"))
+            .or_else(|| lines().next())
+            .unwrap_or(title)
+            .chars()
+            .take(180)
+            .collect::<String>()
+    } else {
+        title.into()
     };
     let count = detail.chars().count();
     if count > 8000 {
@@ -292,7 +332,7 @@ pub fn response(error: Error, q: &Request, data: &Path) -> Value {
         &q.action
     };
     let mut entry = json!({"id":now.timestamp_nanos_opt().unwrap_or_default().to_string(),"time":now.to_rfc3339(),
-        "remedy":remedy,"operation":operation(op),"command":error.command,"code":error.code,"title":title,"steps":[step1,step2],"detail":detail});
+        "remedy":remedy,"operation":operation(op),"command":error.command,"code":error.code,"title":summary,"steps":[step1,step2],"detail":detail});
     let mut records = list(data);
     records.truncate(49);
     records.insert(0, entry.clone());
@@ -304,5 +344,5 @@ pub fn response(error: Error, q: &Request, data: &Path) -> Value {
     {
         entry["unsaved"] = json!(true);
     }
-    json!({"error":title,"diagnostic":entry})
+    json!({"error":summary,"diagnostic":entry})
 }

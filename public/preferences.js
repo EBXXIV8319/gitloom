@@ -25,9 +25,9 @@ export function preferences({api,dialog,button,esc,toast,context,refresh,run,idl
       if($('version-status'))$('version-status').textContent=status
     }
   }
-  function show(){
+  function show(tabs){
     const opts=[0,1,5,15,30,60].map(n=>'<option value="'+n+'" '+(n===interval()?'selected':'')+'>'+(n?n+' 分钟':'关闭')+'</option>').join('')
-    dialog('偏好设置','<label class="field">语言<select id="locale"><option value="zh-CN">&#31616;&#20307;&#20013;&#25991;</option><option value="en">English</option></select></label>'+
+    dialog('设置',tabs+'<label class="field">语言<select id="locale"><option value="zh-CN">&#31616;&#20307;&#20013;&#25991;</option><option value="en">English</option></select></label>'+
       '<label class="prune-option"><input type="checkbox" id="autoWatch" '+(localStorage.watch!=='off'?'checked':'')+'>自动刷新工作区</label>'+
       '<label class="field">后台抓取间隔 · '+esc(context().name)+'<select id="frequency">'+opts+'</select></label>'+
       '<p>启用后定时执行以下命令，仅对当前仓库生效。</p><code class="pref-cmd">git fetch --all --no-prune --no-tags --no-recurse-submodules --no-write-fetch-head</code>'+

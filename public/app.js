@@ -126,12 +126,16 @@ function sidebar() {
     ${workspaceTabs()}
     <nav>${nav('work','layers','工作区',repo.files.length)}${nav('history','history','提交历史')}${nav('stash','archive','贮藏区',repo.stashes.length)}
     ${group('heads','本地分支','git-branch')}${group('remotes','远程分支','cloud')}${group('tags','标签','tag')}</nav>
-    <div class="suite">${button('co-prs','git-pull-request','仓库协作','co-launch','仓库协作')}${button('preferences','settings','偏好设置')}</div>
+    <div class="suite">${button('co-prs','git-pull-request','仓库协作','co-launch','仓库协作')}</div>
     <div class="scenery"></div>
-    <div class="tools">${button('identity','settings','账号与认证 · 仓库设置','settings','账号与认证')}${button('logs','history','操作历史与恢复','','历史')}</div>`
+    <div class="tools">${button('preferences','settings','设置','settings','设置')}${button('logs','history','操作历史与恢复','','历史')}</div>`
 }
 function toolbar() {
-  const sync=(action,icon,title,desc,count=0)=>button(action,icon,title+' · '+desc,action==='push'?'push':'',`<span>${title}${count?' '+count:''}</span>`)
+  const sync=(action,icon,title,desc,count=0)=>{
+    const delta=action==='push'?'领先':'落后'
+    const hint=count?' · '+delta+' '+repo.tracking+' '+count+' 个提交，基于本地跟踪记录，不代表实际传输数量。':''
+    return button(action,icon,title+' · '+desc+hint,action==='push'?'push':'',`<span>${title}${count?' · '+delta+' '+count:''}</span>`)
+  }
   return `${button('sidebar','panel-left','展开侧栏','hamburger')}
     ${button('open','folder-git-2','打开仓库 · '+repo.cwd,'selector',`<strong>${esc(repo.name)}</strong>${ico('chevron-down',14)}`)}
     <i></i>${button('branches','git-branch','切换分支','selector branch',`<strong>${esc(branchName())}</strong>${ico('chevron-down',14)}`)}
@@ -420,18 +424,34 @@ function dialog(title,body,action,label) {
 }
 const field=(key,title,value='',placeholder='')=>`<label class="field">${title}<input id="${key}" value="${esc(value)}" placeholder="${esc(placeholder)}" autocomplete="off"></label>`
 function openDialog() {
-  dialog('打开已有仓库',`<p><code>${esc(repo.cwd)}</code> · ${esc(branchName())}</p><p>仅打开你信任的项目。提交和切换分支时可能执行仓库中的 Git 钩子。</p>
+  dialog('打开已有仓库',`${repo?'<p><code>'+esc(repo.cwd)+'</code> · '+esc(branchName())+'</p>':''}<p>仅打开你信任的项目。提交和切换分支时可能执行仓库中的 Git 钩子。</p>
     ${field('path','项目文件夹','','文件夹绝对路径')}
-    <div class="options">${windows?button('browse','folder-open','浏览文件夹','','浏览'):''}${button('net-clone','cloud-download','克隆仓库','','从远程克隆')}${button('init','folder-plus','初始化新仓库','','让 Git 管理这个文件夹')}</div>
-    ${starred()}<h3>最近打开</h3>${recent().map((dir,i)=>`<button type="button" class="option" data-act="recent" data-i="${i}">${ico('folder-git-2')}<span>${esc(dir)}</span></button>`).join('')}
+    <div class="options">${!repo||windows?button('browse','folder-open','浏览文件夹','','浏览'):''}${button('net-clone','cloud-download','克隆仓库','','从远程克隆')}${button('init','folder-plus','将该路径初始化为Git仓库','','将该路径初始化为Git仓库')}</div>
+    ${repo?starred():''}${recent().length?'<h3>最近打开</h3>':''}${recent().map((dir,i)=>`<button type="button" class="option" data-act="recent" data-i="${i}">${ico('folder-git-2')}<span>${esc(dir)}</span></button>`).join('')}
     ${button('demo','layers','打开练习仓库','option','练习仓库')}`,'choose','打开')
 }
 const diagnostic=$('#diagnostic')
-let records=[],report=''
-function showLogs(entries,index=0) {
-  records=entries
+let records=[],report='',selectedLog=0
+async function showLogs(entries,index=0) {
+  const selected=entries[index]
+  const saved=await api('logs').catch(()=>entries)
+  records=selected?[selected,...saved.filter(r=>r.id!==selected.id)]:saved
+  if(selected&&saved.some(r=>r.id===selected.id)){
+    records=saved.map(r=>r.id===selected.id?selected:r)
+    index=records.findIndex(r=>r.id===selected.id)
+  }else index=0
+  renderLog(index)
+  if(!diagnostic.open)diagnostic.showModal()
+}
+function renderLog(index) {
+  selectedLog=index
+  let entries=records
   const local=window.localMessage
-  entries=entries.map(r=>({...r,operation:local(r.operation),title:local(r.title),steps:r.steps.map(local)}))
+  entries=entries.map(r=>{
+    const legacy=r.title.endsWith('\u5c1a\u672a\u786e\u5b9a')
+    const line=r.detail.split(/\r?\n/).find(s=>s.trim())
+    return {...r,operation:local(r.operation),title:legacy?line?.slice(0,180)||'命令执行失败':local(r.title),steps:r.steps.map(local)}
+  })
   const record=entries[index]
   const date=r=>new Date(r.time).toLocaleString(document.documentElement.lang,{hour12:false})
   let body=empty('暂无错误记录','circle-check')
@@ -442,7 +462,7 @@ function showLogs(entries,index=0) {
     const fix={refresh:'重新检查',compare:'比较两个分支',transport:'检查账号',identity:'设置署名'}[record.remedy]
     body=`<h2>${ico('circle-alert',21)}${esc(operation)}：${esc(title)}</h2>
       <p>${esc(meta)}</p>
-      <p>尚不能确认全部变化。请核对当前仓库，修正后重新预览。</p>
+      <pre class="log-excerpt">${esc(detail.slice(0,520))}${detail.length>520?'…':''}</pre>
       <h3>下一步</h3>
       ${fix&&repo?button('remedy','arrow-right',fix,'primary',fix):''}
       <ol>${steps.map(s=>'<li>'+esc(s)+'</li>').join('')}</ol>
@@ -452,11 +472,12 @@ function showLogs(entries,index=0) {
   }
   diagnostic.innerHTML=`<div class="log-body">
     <div class="modalhead"><strong id="diagnostic-title">错误日志</strong>${button('closeLog','x','关闭日志')}</div>
-    ${entries.length>1?`<label class="field">最近记录<select id="log-index">${entries.map((r,i)=>`<option value="${i}" ${i===index?'selected':''}>${esc(date(r)+' · '+r.operation+' · '+r.title)}</option>`).join('')}</select></label>`:''}
-    ${body}<div class="actions">${button('logFolder','folder-open','打开日志目录','','打开日志目录')}
+    <div class="log-grid"><div class="log-list"><strong>最近记录 · ${entries.length}</strong>
+    ${entries.map((r,i)=>`<button type="button" data-act="logItem" data-i="${i}" aria-current="${i===index}"><small>${esc(date(r))}</small><b>${esc(r.operation)}</b><span>${esc(r.title)}</span></button>`).join('')}</div>
+    <div class="log-detail">${body}</div></div><div class="actions">${button('logFolder','folder-open','打开日志目录','','打开日志目录')}
     <div class="spacer"></div>${record?button('copyLog','copy','复制诊断信息','primary','复制诊断'):''}</div>
     <p id="log-feedback" role="status"></p></div>`
-  if(!diagnostic.open)diagnostic.showModal()
+  $('.log-list [aria-current=true]')?.scrollIntoView({block:'nearest'})
 }
 function showError(e) {
   if(diagnostic.open){$('#log-feedback').textContent=e.message;return}
@@ -514,7 +535,7 @@ async function refresh(automatic=false) {
   if($('.working #list'))$('#list').scrollTop=fileTop
 }
 const prefs=preferences({api,dialog,button,esc,toast,context:()=>repo,refresh,run,idle:()=>!busy&&!$('dialog[open]')&&!$('#branch-menu:not([hidden])')&&!document.hidden&&!document.activeElement?.matches('input,textarea,select')&&!$('.line.marked')})
-const terminal=createTerminal({api,ico,esc,context:()=>repo,complete,showLogs,viewCommit:()=>{reset();state.view='history';state.selected=repo.head;render()}})
+const terminal=createTerminal({api,ico,esc,context:()=>repo||{branch:'',head:'',index:''},complete,showLogs,viewCommit:()=>{reset();state.view='history';state.selected=repo.head;render()}})
 const journal=createJournal({api,esc,dialog,field,button,showLogs,mutate})
 const collaboration=createCollaboration({api,context:()=>repo,dialog,esc,button,field,mutate,open})
 const integration=createIntegration({api,context:()=>repo,dialog,esc,ico,button,mutate,collaboration,showGraph:async(data,ref)=>{
@@ -529,7 +550,7 @@ const integration=createIntegration({api,context:()=>repo,dialog,esc,ico,button,
   state.comparison={revision:snapshot,labels}
   await refresh()
 }})
-const accounts=createAccounts({api,context:()=>repo,git:()=>gitInfo,ico,esc,button,dialog,field,mutate,openDialog})
+const accounts=createAccounts({preferences:prefs,api,context:()=>repo,git:()=>gitInfo,ico,esc,button,dialog,field,mutate,openDialog})
 const actions=createActions({collaboration,api,context:()=>({repo,state,raw}),dialog,button,field,esc,ico,toast,mutate,selectRow})
 const branches=createBranches({context:()=>repo,button,ico,esc,dialog,field,stashMenu,api,actions})
 const guide=createGuide({ico,esc,button,context:()=>({repo,demo}),open,preview:(...args)=>terminal.preview(...args),
@@ -604,10 +625,16 @@ async function enterGit() {
   await api('useGit')
   app.innerHTML='<div class="loading"><img src="/logo.svg" width="44">GitLoom<span>正在打开仓库…</span></div>'
   const last=await api('resume')
+  function welcome(){
+    app.innerHTML='<div class="setup"><div class="setup-inner welcome"><img src="/logo.svg" alt="" width="52"><h1>GitLoom</h1><p>选择工作区</p>'+
+      button('open','folder-open','打开已有仓库','option','打开已有仓库'+ico('chevron-right'))+
+      button('demo','book-open','进入练习仓库','option','进入练习仓库'+ico('chevron-right'))+'</div></div>'
+  }
+  if(last===null)return welcome()
   if(last){
     try {await open(last,'open',true);return}
     catch {
-      await open('','demo',true)
+      welcome()
       openDialog()
       $('#path').value=last
       $('.error').hidden=false
@@ -617,9 +644,9 @@ async function enterGit() {
   }
   try {
     await open('','demo')
-    if(last===null||localStorage.intro==='active')guide.resume()
+    if(localStorage.intro==='active')guide.resume()
   }
-  catch(e) { setupGit(gitInfo);throw e }
+  catch(e) { welcome();throw e }
 }
 
 async function act(action,el) {
@@ -642,8 +669,9 @@ async function act(action,el) {
     case 'terminal':return terminal.manual()
     case 'lessons':return guide.menu()
     case 'logs':return journal.show()
+    case 'logItem':return renderLog(index)
     case 'remedy':{
-      const record=records[Number($('#log-index')?.value||0)]
+      const record=records[selectedLog]
       diagnostic.close()
       terminal.close()
       await refresh()
@@ -684,7 +712,7 @@ async function act(action,el) {
       document.documentElement.dataset.theme=localStorage.theme=theme
       $('header').innerHTML=toolbar()
       break
-    case 'preferences':return prefs.show()
+    case 'preferences':return accounts.show('preferences')
     case 'open': openDialog();break
     case 'tabRepo':return open(tabs[index])
     case 'closeRepo':{
@@ -943,7 +971,6 @@ document.addEventListener('input',e=>{
 document.addEventListener('change',e=>{
   if(['prTarget','prUser'].includes(e.target.id)&&$('#pr-results'))run(()=>collaboration.run('reload',e.target))
   if(e.target.id==='compare-target')run(()=>integration.compare(repo.refs.find(r=>r.ref===e.target.value)))
-  if(e.target.id==='log-index')showLogs(records,Number(e.target.value))
   if(e.target.id==='filter')run(async()=>{
     reset();state.filter=e.target.value;await refresh()
   })

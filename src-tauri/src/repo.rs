@@ -426,7 +426,11 @@ impl Repo {
     }
 
     pub fn validate(&self, q: &Request) -> Result<Value> {
-        if matches!(q.action.as_str(), "refresh" | "tracking") {
+        if matches!(q.action.as_str(), "refresh" | "tracking")
+            || (q.cwd.as_os_str().is_empty()
+                && q.action == "connection"
+                && matches!(q.tool.as_str(), "clone" | "test"))
+        {
             return Ok(json!(true));
         }
         let (branch, head) = self.head()?;

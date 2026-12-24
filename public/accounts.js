@@ -1,4 +1,4 @@
-export function createAccounts({api,context,git,ico,esc,button,dialog,field,mutate,openDialog}){
+export function createAccounts({preferences,api,context,git,ico,esc,button,dialog,field,mutate,openDialog}){
   const $=s=>document.querySelector(s)
   const val=id=>$('#'+id)?.value.trim()||''
   const btn=(key,icon,title,cls='',label=title)=>button('net-'+key,icon,title,cls,label)
@@ -60,14 +60,16 @@ export function createAccounts({api,context,git,ico,esc,button,dialog,field,muta
   }
   async function show(key=tab){
     tab=key
-    if(tab!=='remotes'){
+    if(tab!=='remotes'&&tab!=='preferences'){
       info=await api('accounts',{host})
       if(!info.accounts.includes(account))account=info.bound||info.globalAccount||info.accounts[0]||''
     }
-    if(tab!=='identity')remotes=await api('remotes')
-    const pages={identity:['署名',signature],transport:['连接',transport],github:['GitHub',github],remotes:['远程',remotePage]}
+    if(tab!=='identity'&&tab!=='preferences')remotes=await api('remotes')
+    const pages={preferences:['偏好设置'],identity:['署名',signature],transport:['连接',transport],github:['GitHub',github],remotes:['远程',remotePage]}
     const nav=Object.entries(pages).map(([key,[name]])=>btn(key,'',name,key===tab?'active':'')).join('')
-    frame('账号与认证','<div class="auth-tabs">'+nav+'</div><div class="auth-page">'+pages[tab][1]()+'</div>'+(pendingClone?btn('clone','chevron-left','返回克隆'):''))
+    const tabs='<div class="auth-tabs settings-tabs">'+nav+'</div>'
+    if(tab==='preferences')return preferences.show(tabs)
+    frame('设置',tabs+'<div class="auth-page">'+pages[tab][1]()+'</div>'+(pendingClone?btn('clone','chevron-left','返回克隆'):''))
     if(tab==='transport')$('#bindUser').value=info.bound||info.globalAccount||''
   }
   async function clone(){
@@ -75,7 +77,7 @@ export function createAccounts({api,context,git,ico,esc,button,dialog,field,muta
     frame('克隆仓库',note('克隆与推送使用 Git 传输账号。协作授权用于 API，能读取不代表能推送。')+field('cloneURL','仓库地址',pendingClone?.url||'','https://github.com/owner/project.git')+
       '<div class="auth-row host">'+field('clonePath','目标目录（新建或空目录）',pendingClone?.path||'','D:/projects/project')+btn('browse','folder-open','浏览')+'</div>'+
       accountList('cloneUser','HTTPS 账号 · '+host,'使用系统凭据')+
-      '<div class="auth-row">'+btn('back','chevron-left','返回')+btn('cloneLogin','user-round','账号与授权')+btn('test','circle-check','测试连接')+'</div>','startClone','预览克隆')
+      '<div class="auth-row">'+btn('back','chevron-left','返回')+(context()?btn('cloneLogin','user-round','账号与授权'):'')+btn('test','circle-check','测试连接')+'</div>','startClone','预览克隆')
     pendingClone=null
     const picker=$('#cloneUser')
     picker.value=''
@@ -112,7 +114,7 @@ export function createAccounts({api,context,git,ico,esc,button,dialog,field,muta
     if(val('apiUser'))account=val('apiUser')
     if(val('checkRemote'))selectedRemote=val('checkRemote')
     switch(key){
-      case 'identity':case 'transport':case 'github':case 'remotes':return show(key)
+      case 'preferences':case 'identity':case 'transport':case 'github':case 'remotes':return show(key)
       case 'global':case 'local':scope=key;return show('identity')
       case 'save':return mutate('identity',{name:val('name'),email:val('email'),mode:scope},'署名已更新')
       case 'host':{
