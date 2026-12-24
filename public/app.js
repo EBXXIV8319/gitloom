@@ -1,5 +1,5 @@
 import {createTerminal} from './terminal.js'
-import {createGuide} from './guide.js'
+import {showReference} from './guide.js'
 import {createBranches} from './branches.js'
 import {createActions} from './actions.js'
 import {createAccounts} from './accounts.js'
@@ -133,14 +133,14 @@ function sidebar() {
 function toolbar() {
   const sync=(action,icon,title,desc,count=0)=>{
     const delta=action==='push'?'领先':'落后'
-    const hint=count?' · '+delta+' '+repo.tracking+' '+count+' 个提交，基于本地跟踪记录，不代表实际传输数量。':''
+    const hint=count?' · '+delta+' '+repo.tracking+' '+count+' 个提交，基于本地跟踪记录。':''
     return button(action,icon,title+' · '+desc+hint,action==='push'?'push':'',`<span>${title}${count?' · '+delta+' '+count:''}</span>`)
   }
   return `${button('sidebar','panel-left','展开侧栏','hamburger')}
     ${button('open','folder-git-2','打开仓库 · '+repo.cwd,'selector',`<strong>${esc(repo.name)}</strong>${ico('chevron-down',14)}`)}
     <i></i>${button('branches','git-branch','切换分支','selector branch',`<strong>${esc(branchName())}</strong>${ico('chevron-down',14)}`)}
     <div class="spacer"></div>
-    ${button('lessons','book-open','练习教程','','<span>教程</span>')}${button('terminal','terminal','Git 终端','','<span>终端</span>')}<i></i>
+    ${button('reference','book-open','Git 说明','','<span>Git 说明</span>')}${button('terminal','terminal','Git 终端','','<span>终端</span>')}<i></i>
     ${sync('fetch','cloud-download','抓取','更新远程分支记录')}${sync('pull','arrow-down','拉取','接收远程更新',repo.counts[1])}${sync('push','arrow-up','推送','将提交发送到远程',repo.counts[0])}
     <i></i>${button('refresh','refresh-cw','刷新仓库')}${button('theme',theme==='dark'?'sun':'moon','切换主题')}`
 }
@@ -148,10 +148,9 @@ function render() {
   const scroll=$('nav')?.scrollTop || 0
   document.title=repo.name+' · GitLoom'
   app.innerHTML=`<aside>${sidebar()}</aside><div class="shade" data-act="sidebar"></div>
-  <main><header>${toolbar()}</header><div id="coach"></div><article></article></main>
-  <footer>${ico('git-branch',14)}${esc(branchName())}<i></i>${ico('circle-check',14)}${repo.files.length?repo.files.length+' 个文件有改动':'工作区干净'}<div class="spacer"></div>${demo===repo.cwd?(repo.lesson==='unsafe'?'练习环境已变化':'练习仓库 · 远端在本机'):'本地仓库'}<i></i>${ico('user-round',14)}${esc(repo.user || '未设置身份')}</footer>`
+  <main><header>${toolbar()}</header><article></article></main>
+  <footer>${ico('git-branch',14)}${esc(branchName())}<i></i>${ico('circle-check',14)}${repo.files.length?repo.files.length+' 个文件有改动':'工作区干净'}<div class="spacer"></div>${demo===repo.cwd?(!repo.localPractice?'练习环境已变化':'练习仓库 · 远端在本机'):'本地仓库'}<i></i>${ico('user-round',14)}${esc(repo.user || '未设置身份')}</footer>`
   $('nav').scrollTop=scroll
-  guide.render()
   if(state.view==='work') work()
   else history()
 }
@@ -494,9 +493,8 @@ function reset() {
   Object.assign(state,{selected:'',file:'',filter:'',query:'',limit:150,expanded:false})
   app.classList.remove('drawer')
 }
-async function open(cwd, op='open', restoring=false,mode='') {
-  const result=await api(op,{cwd,restoring,mode})
-  if(op!=='demo')guide.stop()
+async function open(cwd, op='open', restoring=false) {
+  const result=await api(op,{cwd,restoring})
   foldedFolders.clear()
   if(repo?.cwd)drafts.set(repo.cwd,draft)
   if(!tabs.includes(result.cwd))tabs.push(result.cwd)
@@ -505,7 +503,7 @@ async function open(cwd, op='open', restoring=false,mode='') {
   windows=result.windows
   if(op==='demo'){
     demo=repo.cwd
-    repo.lesson=await api('lesson')
+    repo.localPractice=await api('localPractice')
   }
   else localStorage.recent=JSON.stringify([repo.cwd,...recent().filter(r=>r!==repo.cwd)].slice(0,5))
   draft=drafts.get(repo.cwd)||''
@@ -519,12 +517,12 @@ async function refresh(automatic=false) {
   const fileTop=$('.working #list')?.scrollTop || 0
   const previous=repo
   const next=await api('state',{limit:state.limit,filter:state.filter,route:repo.revision})
-  if(repo===previous&&repo.cwd===demo)next.lesson=await api('lesson')
+  if(repo===previous&&repo.cwd===demo)next.localPractice=await api('localPractice')
   if(repo!==previous)return
   if(automatic&&(busy||$('dialog[open]')||document.activeElement?.matches('input,textarea,select')||$('.line.marked')))return false
   if(next.revision===repo.revision){
     next.history=repo.history
-    if(automatic&&next.lesson===repo.lesson&&next.index===repo.index&&next.operation===repo.operation&&JSON.stringify(next.files)===JSON.stringify(repo.files)&&JSON.stringify(next.stashes)===JSON.stringify(repo.stashes)&&JSON.stringify(next.remotes)===JSON.stringify(repo.remotes)&&next.user===repo.user&&next.email===repo.email){
+    if(automatic&&next.localPractice===repo.localPractice&&next.index===repo.index&&next.operation===repo.operation&&JSON.stringify(next.files)===JSON.stringify(repo.files)&&JSON.stringify(next.stashes)===JSON.stringify(repo.stashes)&&JSON.stringify(next.remotes)===JSON.stringify(repo.remotes)&&next.user===repo.user&&next.email===repo.email){
       if(state.view==='work'&&state.file)await preview()
       return
     }
@@ -553,9 +551,6 @@ const integration=createIntegration({api,context:()=>repo,dialog,esc,ico,button,
 const accounts=createAccounts({preferences:prefs,api,context:()=>repo,git:()=>gitInfo,ico,esc,button,dialog,field,mutate,openDialog})
 const actions=createActions({collaboration,api,context:()=>({repo,state,raw}),dialog,button,field,esc,ico,toast,mutate,selectRow})
 const branches=createBranches({context:()=>repo,button,ico,esc,dialog,field,stashMenu,api,actions})
-const guide=createGuide({ico,esc,button,context:()=>({repo,demo}),open,preview:(...args)=>terminal.preview(...args),
-  focusFile:name=>{reset();state.view='work';state.file=name;state.staged=false;render()},
-  navigate:view=>{reset();state.view=view;render()},run,openDialog})
 function mutate(action,data={},message='操作完成'){
   return terminal.preview(action,data,message)
 }
@@ -597,7 +592,6 @@ async function complete({action,data,message},ok) {
   await refresh()
   if(accountPanel)await accounts.after(action,data)
   if(coPanel)await collaboration.after()
-  guide.completed(action,data)
   if(message)toast(message)
 }
 let target, gitInfo
@@ -644,7 +638,6 @@ async function enterGit() {
   }
   try {
     await open('','demo')
-    if(localStorage.intro==='active')guide.resume()
   }
   catch(e) { welcome();throw e }
 }
@@ -667,7 +660,7 @@ async function act(action,el) {
   const val=key=>$('#'+key).value.trim()
   switch(action) {
     case 'terminal':return terminal.manual()
-    case 'lessons':return guide.menu()
+    case 'reference':return showReference({dialog,esc,ico})
     case 'logs':return journal.show()
     case 'logItem':return renderLog(index)
     case 'remedy':{
@@ -737,7 +730,7 @@ async function act(action,el) {
       if(path&&$('#path'))$('#path').value=path
       break
     }
-    case 'demo': await open('','demo');return guide.resume()
+    case 'demo':return open('','demo')
     case 'recent': return open(recent()[index])
     case 'choose': return open(val('path'))
     case 'init':

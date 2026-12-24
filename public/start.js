@@ -5,7 +5,6 @@ async function start(lang){
   const en=lang==='en'
   if(en){
     document.getElementById('terminal').setAttribute('aria-label','Git terminal')
-    document.getElementById('lessons').setAttribute('aria-label','Tutorial')
   }
   const {messages,version}=await import('./messages.js')
   window.version=version

@@ -1460,50 +1460,25 @@ fn redacted_bounded_history() {
     assert!(!fs::read_to_string(path).unwrap().contains("SECRET"));
 }
 #[test]
-fn guided_progress_checks_contents_remote_and_replay() {
+fn practice_reopens_existing_work_without_resetting_it() {
     let (base, r) = setup();
-    let p = practice::open(base.path(), &r.exe, "fresh").unwrap();
-    assert_eq!(practice::progress(base.path(), &p).unwrap(), "start");
-    let contents = fs::read(p.root.join("src/theme.ts")).unwrap();
-    p.run(&["add", "src/theme.ts"]).unwrap();
-    p.run(&["restore", "--staged", "src/theme.ts"]).unwrap();
-    assert_eq!(contents, fs::read(p.root.join("src/theme.ts")).unwrap());
+    let p = practice::open(base.path(), &r.exe).unwrap();
+    assert!(practice::verify(base.path(), &p).is_ok());
+    fs::write(p.root.join("README.md"), "custom content").unwrap();
     p.run(&["add", "README.md"]).unwrap();
-    p.run(&["commit", "-m", "docs"]).unwrap();
-    assert_eq!(practice::progress(base.path(), &p).unwrap(), "done");
+    let state = p.index().unwrap();
+    let resumed = practice::open(base.path(), &r.exe).unwrap();
+    assert_eq!(resumed.root, p.root);
+    assert_eq!(resumed.index().unwrap(), state);
+    assert_eq!(
+        fs::read_to_string(resumed.root.join("README.md")).unwrap(),
+        "custom content"
+    );
     p.run(&["remote", "set-url", "--push", "origin", "../other.git"])
         .unwrap();
     assert!(practice::verify(base.path(), &p).is_err());
-    let next = practice::open(base.path(), &r.exe, "fresh").unwrap();
-    assert_ne!(next.root, p.root);
-    assert!(p.root.exists());
-    assert!(practice::verify(base.path(), &p).is_err());
 }
-#[test]
-fn team_exercise_resolves_or_aborts_without_touching_existing_work() {
-    let (base, r) = setup();
-    for abort in [true, false] {
-        let p = practice::open(base.path(), &r.exe, "team").unwrap();
-        assert_eq!(practice::progress(base.path(), &p).unwrap(), "team");
-        let before = p.head().unwrap();
-        assert!(p.run(&["merge", "--no-edit", "team/docs"]).is_err());
-        assert_eq!(p.operation().unwrap(), "merge");
-        if abort {
-            change(&p, "abortOp", "");
-            assert_eq!(p.head().unwrap(), before);
-            assert_eq!(
-                fs::read_to_string(p.root.join("README.md")).unwrap().trim(),
-                "# Aurora Web Desktop"
-            );
-        } else {
-            fs::write(p.root.join("README.md"), "# Aurora Web Desktop Team\n").unwrap();
-            p.run(&["add", "README.md"]).unwrap();
-            change(&p, "continueOp", "");
-            assert_eq!(practice::progress(base.path(), &p).unwrap(), "merged");
-        }
-        assert!(p.run(&["status", "--porcelain"]).unwrap().is_empty());
-    }
-}
+
 #[test]
 fn pr_review_reports_remote_changes_and_rejects_empty() {
     let diff = json!({"total_commits":1,"commits":[{"sha":"123","commit":{"message":"doc\n\nbody"}}],"files":[{"filename":"README.md","status":"modified"}]});

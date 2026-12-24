@@ -1,3 +1,5 @@
+import {topics} from './guide.js'
+
 export function createActions({collaboration,api,context,dialog,button,field,esc,ico,toast,mutate,selectRow}){
   const $=s=>document.querySelector(s)
   const item=(key,icon,label,reason='',danger=false)=>button('op-'+key,icon,reason||label,'option'+(danger?' danger':''),label)
@@ -85,26 +87,8 @@ export function createActions({collaboration,api,context,dialog,button,field,esc
     if(control){control.disabled=!interval.length;control.querySelector('span').textContent=interval.length}
   }
 
-  const explanations={
-    log:'这里记录本机分支指针和检出位置的移动。重置或变基后找不到提交时，按时间选择操作前的记录，再创建恢复分支。不会切换当前分支，也找不回未提交或已被清理的内容。',
-    tag:'标签为某个提交起一个固定的名字，例如发布版本。填写附注会记录说明、打标签的人和时间；留空则只创建一个指向提交的名字。标签不会随分支移动，也不会自动推送。',
-    amend:'适合刚提交就发现漏了文件或写错说明。只改说明时先确认暂存区为空。执行后会用新提交替换原提交，哈希可能改变。别人已基于它开发时，建议另做一次提交。',
-    squash:'把目标分支的改动合在一起放入当前暂存区，适合把多个零散提交整理为一个。不会自动提交或记录合并关系。解决冲突并检查暂存区后，需要自己提交。',
-    merge:'将目标分支的改动带入当前分支，不会删除目标分支。双方都有新提交时可能产生合并提交或冲突；解决冲突后再继续。',
-    rebase:'把当前分支的独有提交依次重放到目标之上。提交哈希会改变，冲突可能需要逐次处理。适合尚未共享的工作；共享历史优先考虑合并。',
-    cherry:'只把选中提交的修改应用到当前分支，并生成新提交。不会带入整个分支。若它依赖更早的改动，可能冲突或无法正常运行。',
-    revert:'创建一个抵消目标修改的新提交，保留原记录。适合撤销已共享的改动。若后续又修改了相同行，可能需要解决冲突。',
-    detach:'临时查看旧版本，不移动原分支。此时创建的新提交不属于原分支，离开前应新建分支保留它们。',
-    undo:'适合重新整理上一次提交。退回后可继续编辑、调整暂存内容再提交。已推送时优先选择反向提交。',
-    reset:'把当前分支移回选中的提交。之后的提交可能不再被分支引用。先核对目标哈希，再选择如何处理暂存区和磁盘文件。恢复点不能保护未提交内容。',
-    rename:'只修改本地分支的名字。服务器上的旧名称不会自动改变；推送前请检查上游和目标。',
-    recover:'从所选提交创建一条新的本地分支，不影响当前文件。创建后可先比较两个分支，确认找回的内容。',
-    branchAt:'从所选提交开始一条新分支并切换过去。之后的提交会推进新分支。先检查工作区还有哪些未提交的修改。',
-    compare:'起点是对照版本，终点是当前选中的版本。新增和删除均按从起点到终点的方向计算，不会改动文件。',
-    pushTag:'把这个标签和它指向的提交发送到所选远程，其他协作者也可以获取。推送标签不会创建发布说明。'
-  }
   function help(key){
-    const text=explanations[key==='newTag'?'tag':key]
+    const text=topics[key==='newTag'?'tag':key]?.text
     return text?'<p class="operation-help">'+text+'</p>':''
   }
   function form(title,body,submit,label='预览命令'){

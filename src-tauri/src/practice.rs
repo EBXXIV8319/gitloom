@@ -2,18 +2,16 @@ use crate::{error::Result, process::Repo};
 use chrono::{Duration, Utc};
 use std::{fs, path::Path};
 
-pub fn open(data: &Path, exe: &Path, mode: &str) -> Result<Repo> {
+pub fn open(data: &Path, exe: &Path) -> Result<Repo> {
     let marker = data.join("practice.json");
-    if !matches!(mode, "fresh" | "team") {
-        if let Ok(bytes) = fs::read(&marker) {
-            if let Ok(folder) = serde_json::from_slice::<String>(&bytes) {
-                if regex::Regex::new(r"^practice-[a-zA-Z0-9]+[\\/]aurora-web$")
-                    .unwrap()
-                    .is_match(&folder)
-                    && data.join(&folder).join(".git").is_dir()
-                {
-                    return Repo::open(exe, &data.join(folder), false);
-                }
+    if let Ok(bytes) = fs::read(&marker) {
+        if let Ok(folder) = serde_json::from_slice::<String>(&bytes) {
+            if regex::Regex::new(r"^practice-[a-zA-Z0-9]+[\\/]aurora-web$")
+                .unwrap()
+                .is_match(&folder)
+                && data.join(&folder).join(".git").is_dir()
+            {
+                return Repo::open(exe, &data.join(folder), false);
             }
         }
     }
@@ -168,24 +166,15 @@ export function Navbar() {
     commit(12, 0, "feat: 优化导航栏在移动端的交互体验", nav, &mobile)?;
     repo.run(&["remote", "add", "origin", "../origin.git"])?;
     repo.run(&["push", "-u", "origin", "main", "develop"])?;
-    if mode == "team" {
-        repo.run(&["switch", "-c", "team/docs"])?;
-        commit(5, 1, "docs: setup", "README.md", "# Aurora Web Team")?;
-        repo.run(&["switch", "main"])?;
-        commit(4, 0, "docs: setup", "README.md", "# Aurora Web Desktop")?;
-        fs::write(repo.root.join(".git/gitloom-team"), repo.head()?.1)?;
-    } else {
-        write("src/theme.ts", "export const accent = \"#00a885\"")?;
-        write(
-            "src/components/Footer.tsx",
-            "export const Footer = () => <footer>Aurora Web</footer>",
-        )?;
-        write(
-            "README.md",
-            "# Aurora Web\n\n## 本地开发\n\nnpm run dev\n\n## 构建\n\nnpm run build",
-        )?;
-    }
-    fs::write(repo.root.join(".git/gitloom-start"), repo.head()?.1)?;
+    write("src/theme.ts", "export const accent = \"#00a885\"")?;
+    write(
+        "src/components/Footer.tsx",
+        "export const Footer = () => <footer>Aurora Web</footer>",
+    )?;
+    write(
+        "README.md",
+        "# Aurora Web\n\n## 本地开发\n\nnpm run dev\n\n## 构建\n\nnpm run build",
+    )?;
     fs::write(
         marker,
         serde_json::to_vec(repo.root.strip_prefix(data).unwrap()).unwrap(),
@@ -194,7 +183,7 @@ export function Navbar() {
     Ok(repo)
 }
 
-// Check the marker, canonical locations and effective fetch/push URLs before a guided action.
+// Check the marker, canonical locations and effective fetch/push URLs before labeling the remote as local.
 pub fn verify(data: &Path, repo: &Repo) -> Result<()> {
     let folder: String = serde_json::from_slice(&fs::read(data.join("practice.json"))?)
         .map_err(|_| "练习目录无效")?;
@@ -223,55 +212,4 @@ pub fn verify(data: &Path, repo: &Repo) -> Result<()> {
         )?;
     }
     Ok(())
-}
-
-pub fn progress(data: &Path, repo: &Repo) -> Result<&'static str> {
-    verify(data, repo)?;
-    if let Ok(initial) = fs::read_to_string(repo.root.join(".git/gitloom-team")) {
-        let (branch, head) = repo.head()?;
-        if branch != "main" {
-            return Ok("other");
-        }
-        if head == initial {
-            return Ok("team");
-        }
-        let team = repo.run(&["rev-parse", "refs/heads/team/docs"])?;
-        return Ok(
-            if repo.run(&["show", "-s", "--format=%P", "HEAD"])?.trim()
-                == format!("{initial} {}", team.trim())
-            {
-                "merged"
-            } else {
-                "other"
-            },
-        );
-    }
-    let Ok(start) = fs::read_to_string(repo.root.join(".git/gitloom-start")) else {
-        return Ok("other");
-    };
-    let (branch, head) = repo.head()?;
-    if branch != "main"
-        || !crate::repo::valid_id(&start)
-        || repo
-            .run(&["--git-dir=../origin.git", "rev-parse", "refs/heads/main"])?
-            .trim()
-            != start
-    {
-        return Ok("other");
-    }
-    if head == start {
-        return Ok("start");
-    }
-    if repo.run(&["show", "-s", "--format=%P", "HEAD"])?.trim() == start
-        && repo
-            .run(&["diff", "--name-only", "HEAD^", "HEAD", "--"])?
-            .trim()
-            == "README.md"
-        && repo
-            .run(&["show", "HEAD:README.md"])?
-            .contains("npm run build")
-    {
-        return Ok("done");
-    }
-    Ok("other")
 }

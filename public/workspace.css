@@ -1,29 +1,14 @@
-main { grid-template-rows:66px auto minmax(0,1fr) }
 header .selector { min-width:72px; max-width:22% }
 header [data-act=terminal] { color:var(--accent) }
-#coach:empty { display:none }
-main:has(#coach:empty) { grid-template-rows:66px minmax(0,1fr) }
-#coach { position:relative; display:flex; align-items:center; padding:14px 20px 16px 26px; gap:22px; background:var(--highlight); border-bottom:1px solid var(--line) }
-.coach-body { flex:1 }
-.coach-title,.coach-title span,.coach-actions,.chapter-footer,.term-heading,.term-actions,.term-location,.cmd-head,.cmdline { display:flex; align-items:center; gap:8px }
-.coach-title b,.coach-title span { color:var(--accent); font-size:12px }
-.coach-title strong { font-size:15px }
-.coach-title span { gap:3px }
-.coach-copy { margin-top:5px; font-size:13px; color:var(--ink); line-height:1.65 }
-.coach-actions { gap:4px }
-.coach-actions .exercise { color:var(--accent); border:1px solid color-mix(in srgb,var(--accent) 36%,transparent); padding-inline:12px; margin-right:4px; background:var(--surface) }
-.coach-progress { height:2px; background:var(--accent); position:absolute; left:0; bottom:0 }
-#lessons { width:775px; max-height:92vh }
-#lessons .modalhead { margin:0; padding:12px 15px 12px 22px; border-bottom:1px solid var(--line) }
-.chapter-grid { display:grid; grid-template-columns:234px minmax(0,1fr); height:min(490px,75vh) }
-.chapter-list { overflow:auto; padding:10px; background:var(--rail); border-right:1px solid var(--line) }
-.chapter-list button { width:100%; justify-content:flex-start; font-size:13px; height:38px }
-.chapter-list .chosen { background:var(--active); color:var(--accent); font-weight:600 }
-.chapter-list small { font:13px Consolas,monospace; background:transparent; padding:0 3px }
-.chapter { padding:26px; display:flex; flex-direction:column; overflow:auto }
-.chapter p { font-size:14px; line-height:1.9; color:var(--ink); margin:14px 0 }
-.chapter pre { font:14px/1.6 Consolas,monospace; padding:12px 15px; border-radius:6px; white-space:pre-wrap; margin:3px 0; background:#151b21; color:#87e3bf }
-.chapter-footer { margin-top:auto; padding-top:12px }
+.term-heading,.term-actions,.term-location,.cmd-head,.cmdline { display:flex; align-items:center; gap:8px }
+#modal:has(#reference) { width:min(660px,92vw) }
+#reference .search { width:100%;max-width:none }
+#reference-list { height:min(54vh,490px); overflow:auto; margin-top:12px }
+#reference-list details { border-bottom:1px solid var(--line) }
+#reference-list summary { cursor:pointer; padding:12px 8px; color:var(--ink); font-weight:600 }
+#reference-list summary:hover { background:var(--hover) }
+#reference-list code { float:right; color:var(--accent);font-size:13px }
+#reference-list p { margin:0 8px 14px 25px;line-height:1.75 }
 #terminal { width:min(930px,94vw); max-height:94vh; overflow:auto }
 .term-heading { padding:13px 17px 13px 22px }
 .term-heading h2 { font-size:16px }
@@ -139,7 +124,6 @@ main:has(#coach:empty) { grid-template-rows:66px minmax(0,1fr) }
 :lang(en) .tools button { font-size:12px; padding:0 4px; gap:3px }
 :lang(en) .term-actions button { flex-shrink:0 }
 :lang(en) .options,:lang(en) .auth-row,:lang(en) .actions { flex-wrap:wrap }
-:lang(en) .coach-actions button { padding:0 5px }
 :lang(en) .conflict-bar button { padding:0 4px; font-size:12px }
 @media(max-width:1120px){ :lang(en) header button>span { display:none } }
 .repo-tabs { max-height:108px; overflow:auto; flex:none; padding:0 10px 5px; border-bottom:1px solid var(--line) }
@@ -240,26 +224,16 @@ main:has(#coach:empty) { grid-template-rows:66px minmax(0,1fr) }
 .cmd-list code { color:var(--text); font-size:14px; text-overflow:ellipsis; overflow:hidden }
 .cmd-list span { color:var(--muted); font-size:12px }
 @media(max-width:1240px){
-  header [data-act=lessons] span,header [data-act=terminal] span { display:none }
-  #coach { padding:12px 14px 14px 17px; gap:12px }
-  .coach-actions{ gap:2px }
-  .coach-actions button{ font-size:13px; padding-inline:7px }
+  header [data-act=reference] span,header [data-act=terminal] span { display:none }
 }
 @media(max-width:1020px){
   header button>span{ display:none }
-  #coach{ flex-wrap:wrap; gap:6px }
-  .coach-body { min-width:100% }
-  .coach-actions { margin-left:auto }
 }
 @media(max-height:690px){
-  #coach { padding-block:7px }
-  .coach-copy { line-height:1.4 }
   .timeline { grid-template-rows:48px minmax(0,1fr) }
   article:not(.working,.expanded) { grid-template-rows:minmax(0,1fr) 44% }
 }
 .commit-hint { color:var(--ink); font-size:12px; margin-bottom:6px }
-.coach-copy { overflow-wrap:anywhere }
-.coach-actions { flex-wrap:wrap }
 @media(max-width:960px){.commit:has(.commit-hint){flex-wrap:wrap}.commit-hint{width:100%}.commit textarea{flex:1}}
 .version-choice {display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:4px 12px;font-size:13px;background:var(--highlight)}
 .version-choice button {color:var(--accent);font-weight:600}
