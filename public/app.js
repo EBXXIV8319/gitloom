@@ -438,11 +438,15 @@ function showLogs(entries,index=0) {
     const {title,operation,command,code,steps,detail}=record
     const meta=[date(record),command?'git '+command:'系统操作','错误码 '+code].join(' · ')
     report=[operation+'：'+title,meta,detail,...steps].join('\n')
+    const fix={refresh:'重新检查',compare:'比较两个分支',transport:'检查账号',identity:'设置署名'}[record.remedy]
     body=`<h2>${ico('circle-alert',21)}${esc(operation)}：${esc(title)}</h2>
       <p>${esc(meta)}</p>
-      <h3>处理建议</h3>
+      <p>尚不能确认全部变化。请核对当前仓库，修正后重新预览。</p>
+      <h3>下一步</h3>
+      ${fix&&repo?button('remedy','arrow-right',fix,'primary',fix):''}
       <ol>${steps.map(s=>'<li>'+esc(s)+'</li>').join('')}</ol>
-      <details open><summary>错误详情</summary><pre>${esc(detail)}</pre></details>
+      <details><summary>错误详情</summary><pre>${esc(detail)}</pre></details>
+      <details><summary>分享前预览</summary><pre>${esc(report)}</pre></details>
       <p>${record.unsaved?'无法写入本地日志，请检查 Data 目录权限。':'日志仅保存在本机。分享前请检查路径及敏感信息。'}</p>`
   }
   diagnostic.innerHTML=`<div class="log-body">
@@ -624,6 +628,21 @@ async function act(action,el) {
     case 'terminal':return terminal.manual()
     case 'lessons':return guide.menu()
     case 'logs':return journal.show()
+    case 'remedy':{
+      const record=records[Number($('#log-index')?.value||0)]
+      diagnostic.close()
+      terminal.close()
+      await refresh()
+      if(record.remedy==='compare'){
+        const ref=repo.refs.find(r=>r.ref===record.ref)
+        return integration.compare(ref)
+      }
+      if(record.remedy==='identity')return accounts.signatureForCommit()
+      if(record.remedy==='transport')return accounts.show('transport')
+      return toast('已重新读取仓库，未重试原操作。')
+    }
+    case 'recoverWork':modal.close();reset();state.view='work';return refresh()
+    case 'recoverHistory':modal.close();reset();state.view='history';return refresh()
     case 'closeLog':return diagnostic.close()
     case 'copyLog':
       await api('copyLog',{text:report})
@@ -742,6 +761,7 @@ async function act(action,el) {
       const ref=repo.refs.find(r=>r.kind==='heads'&&r.name===target)
       dialog('删除本地分支？',`<p>分支：<strong>${esc(target)}</strong> · <code>${ref.id.slice(0,7)}</code></p>
         <p>普通删除仅适用于已合入 ${esc(branchName())} 的分支，不会删除远程分支。</p>
+        ${button('branchCompare','columns-2','查看未合并提交','option','查看未合并提交').replace('<button','<button data-i="'+repo.refs.indexOf(ref)+'"')}
         ${button('askForceDelete','trash-2','强制删除本地分支','option danger','强制删除…')}`,'deleteBranch','普通删除')
       modal.querySelector('.primary').dataset.id=ref.id
       modal.querySelector('.actions [data-act=close]').focus()

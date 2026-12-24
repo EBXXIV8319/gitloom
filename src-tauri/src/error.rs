@@ -266,6 +266,17 @@ pub fn response(error: Error, q: &Request, data: &Path) -> Value {
     }
     let mut detail = redact(error.message);
     let [title, step1, step2] = advice(&detail, &error.command, &error.code);
+    let remedy = match title {
+        "暂存区被锁定" => "refresh",
+        "分支无法直接快进" => "compare",
+        "未设置提交身份" => "identity",
+        "SSH 身份验证失败"
+        | "远程登录未通过"
+        | "远程拒绝访问"
+        | "远程分支受保护"
+        | "找不到远程仓库或分支" => "transport",
+        _ => "",
+    };
     let count = detail.chars().count();
     if count > 8000 {
         detail = format!(
@@ -281,7 +292,7 @@ pub fn response(error: Error, q: &Request, data: &Path) -> Value {
         &q.action
     };
     let mut entry = json!({"id":now.timestamp_nanos_opt().unwrap_or_default().to_string(),"time":now.to_rfc3339(),
-        "operation":operation(op),"command":error.command,"code":error.code,"title":title,"steps":[step1,step2],"detail":detail});
+        "remedy":remedy,"operation":operation(op),"command":error.command,"code":error.code,"title":title,"steps":[step1,step2],"detail":detail});
     let mut records = list(data);
     records.truncate(49);
     records.insert(0, entry.clone());

@@ -92,6 +92,11 @@ export function createTerminal({api,ico,esc,context,complete,showLogs,viewCommit
       action==='forceDeleteBranch'?'跳过合并检查，未保留的提交可能丢失。':
       removing?(action==='dropStash'?'删除贮藏 '+data.id.slice(0,7):'清空全部 '+data.stash_ids.length+' 条贮藏')+'，此操作无法直接撤销。':'请核对目录和命令，取消不会执行。'
     find('.term-content').innerHTML='<div class="pending-lines">'+plan.lines.map(line=>'<div><b>$</b><pre>'+esc(line)+'</pre></div>').join('')+'</div><div id="pty"></div>'
+    const alternative=action==='forceDeleteBranch'?'可能失去独有提交。可先比较分支或保留恢复点。':
+      action==='clearStashes'?'将删除全部贮藏。可先恢复到新分支。':
+      ['discard','discardLines','remove'].includes(data.tool)?'未提交的内容可能丢失。可先贮藏或另存副本。':
+      data.tool==='reset'&&data.mode==='hard'?'将覆盖暂存区与工作区。可改用保留修改的重置。':''
+    if(alternative)find('.pending-lines').insertAdjacentHTML('beforebegin','<p class="warning">'+alternative+'</p>')
     if(action==='commit'||['stageGroup','unstageGroup'].includes(action)){
       const items=ctx.files.filter(f=>action==='commit'?!f.conflict&&![' ','?'].includes(f.x):
         (data.name==='.'||f.name.startsWith(data.name+'/'))&&(action==='stageGroup'?f.y!==' ':![' ','?'].includes(f.x)))
@@ -161,6 +166,9 @@ export function createTerminal({api,ico,esc,context,complete,showLogs,viewCommit
       if(result.code!==undefined){
         const ok=result.code===0
         diagnostic=result.diagnostic
+        if(diagnostic&&job.action==='deleteBranch')diagnostic={...diagnostic,remedy:'compare',ref:'refs/heads/'+job.data.name}
+        if(diagnostic&&['push','pull'].includes(job.action)&&job.data.remote)
+          diagnostic={...diagnostic,ref:'refs/remotes/'+job.data.remote+'/'+(job.data.source?.slice(11)||job.data.name)}
         if(!result.saved)outputError(Error('无法保存操作历史，请检查 Data/Logs 写入权限。'))
         term.options.disableStdin=true
         let verified=false
@@ -211,5 +219,5 @@ export function createTerminal({api,ico,esc,context,complete,showLogs,viewCommit
       outputError(err)
     }
   })
-  return {preview,manual}
+  return {preview,manual,close}
 }
