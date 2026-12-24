@@ -257,3 +257,7 @@ main:has(#coach:empty) { grid-template-rows:66px minmax(0,1fr) }
   .timeline { grid-template-rows:48px minmax(0,1fr) }
   article:not(.working,.expanded) { grid-template-rows:minmax(0,1fr) 44% }
 }
+.commit-hint { color:var(--ink); font-size:12px; margin-bottom:6px }
+.coach-copy { overflow-wrap:anywhere }
+.coach-actions { flex-wrap:wrap }
+@media(max-width:960px){.commit:has(.commit-hint){flex-wrap:wrap}.commit-hint{width:100%}.commit textarea{flex:1}}

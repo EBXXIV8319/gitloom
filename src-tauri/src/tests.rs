@@ -1443,3 +1443,23 @@ fn redacted_bounded_history() {
     assert_eq!(logs[0]["code"], 128);
     assert!(!fs::read_to_string(path).unwrap().contains("SECRET"));
 }
+#[test]
+fn guided_progress_checks_contents_remote_and_replay() {
+    let (base, r) = setup();
+    let p = practice::open(base.path(), &r.exe, true).unwrap();
+    assert_eq!(practice::progress(base.path(), &p).unwrap(), "start");
+    let contents = fs::read(p.root.join("src/theme.ts")).unwrap();
+    p.run(&["add", "src/theme.ts"]).unwrap();
+    p.run(&["restore", "--staged", "src/theme.ts"]).unwrap();
+    assert_eq!(contents, fs::read(p.root.join("src/theme.ts")).unwrap());
+    p.run(&["add", "README.md"]).unwrap();
+    p.run(&["commit", "-m", "docs"]).unwrap();
+    assert_eq!(practice::progress(base.path(), &p).unwrap(), "done");
+    p.run(&["remote", "set-url", "--push", "origin", "../other.git"])
+        .unwrap();
+    assert!(practice::verify(base.path(), &p).is_err());
+    let next = practice::open(base.path(), &r.exe, true).unwrap();
+    assert_ne!(next.root, p.root);
+    assert!(p.root.exists());
+    assert!(practice::verify(base.path(), &p).is_err());
+}

@@ -2,16 +2,18 @@ use crate::{error::Result, process::Repo};
 use chrono::{Duration, Utc};
 use std::{fs, path::Path};
 
-pub fn open(data: &Path, exe: &Path) -> Result<Repo> {
+pub fn open(data: &Path, exe: &Path, fresh: bool) -> Result<Repo> {
     let marker = data.join("practice.json");
-    if let Ok(bytes) = fs::read(&marker) {
-        if let Ok(folder) = serde_json::from_slice::<String>(&bytes) {
-            if regex::Regex::new(r"^practice-[a-zA-Z0-9]+[\\/]aurora-web$")
-                .unwrap()
-                .is_match(&folder)
-                && data.join(&folder).join(".git").is_dir()
-            {
-                return Repo::open(exe, &data.join(folder), false);
+    if !fresh {
+        if let Ok(bytes) = fs::read(&marker) {
+            if let Ok(folder) = serde_json::from_slice::<String>(&bytes) {
+                if regex::Regex::new(r"^practice-[a-zA-Z0-9]+[\\/]aurora-web$")
+                    .unwrap()
+                    .is_match(&folder)
+                    && data.join(&folder).join(".git").is_dir()
+                {
+                    return Repo::open(exe, &data.join(folder), false);
+                }
             }
         }
     }
@@ -175,10 +177,74 @@ export function Navbar() {
         "README.md",
         "# Aurora Web\n\n## 本地开发\n\nnpm run dev\n\n## 构建\n\nnpm run build",
     )?;
+    fs::write(repo.root.join(".git/gitloom-start"), repo.head()?.1)?;
     fs::write(
         marker,
         serde_json::to_vec(repo.root.strip_prefix(data).unwrap()).unwrap(),
     )?;
     let _ = temp.keep();
     Ok(repo)
+}
+
+// Check the marker, canonical locations and effective fetch/push URLs before a guided action.
+pub fn verify(data: &Path, repo: &Repo) -> Result<()> {
+    let folder: String = serde_json::from_slice(&fs::read(data.join("practice.json"))?)
+        .map_err(|_| "练习目录无效")?;
+    let path = data.join(&folder);
+    let remote = path.parent().ok_or("练习目录无效")?.join("origin.git");
+    let git = path.join(".git");
+    crate::repo::check(
+        regex::Regex::new(r"^practice-[a-zA-Z0-9]+[\\/]aurora-web$")
+            .unwrap()
+            .is_match(&folder)
+            && dunce::canonicalize(&path)? == path
+            && repo.root == path
+            && git.is_dir()
+            && dunce::canonicalize(&git)? == git
+            && dunce::canonicalize(&remote)? == remote
+            && repo.run(&["remote"])?.trim() == "origin",
+        "练习目录无效",
+    )?;
+    for args in [
+        vec!["remote", "get-url", "--all", "origin"],
+        vec!["remote", "get-url", "--push", "--all", "origin"],
+    ] {
+        crate::repo::check(
+            repo.run(&args)?.trim_end() == "../origin.git",
+            "练习远端已变更",
+        )?;
+    }
+    Ok(())
+}
+
+pub fn progress(data: &Path, repo: &Repo) -> Result<&'static str> {
+    verify(data, repo)?;
+    let Ok(start) = fs::read_to_string(repo.root.join(".git/gitloom-start")) else {
+        return Ok("other");
+    };
+    let (branch, head) = repo.head()?;
+    if branch != "main"
+        || !crate::repo::valid_id(&start)
+        || repo
+            .run(&["--git-dir=../origin.git", "rev-parse", "refs/heads/main"])?
+            .trim()
+            != start
+    {
+        return Ok("other");
+    }
+    if head == start {
+        return Ok("start");
+    }
+    if repo.run(&["show", "-s", "--format=%P", "HEAD"])?.trim() == start
+        && repo
+            .run(&["diff", "--name-only", "HEAD^", "HEAD", "--"])?
+            .trim()
+            == "README.md"
+        && repo
+            .run(&["show", "HEAD:README.md"])?
+            .contains("npm run build")
+    {
+        return Ok("done");
+    }
+    Ok("other")
 }

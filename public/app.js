@@ -145,7 +145,7 @@ function render() {
   document.title=repo.name+' · GitLoom'
   app.innerHTML=`<aside>${sidebar()}</aside><div class="shade" data-act="sidebar"></div>
   <main><header>${toolbar()}</header><div id="coach"></div><article></article></main>
-  <footer>${ico('git-branch',14)}${esc(branchName())}<i></i>${ico('circle-check',14)}${repo.files.length?repo.files.length+' 个文件有改动':'工作区干净'}<div class="spacer"></div>${demo===repo.cwd?'练习仓库':'本地仓库'}<i></i>${ico('user-round',14)}${esc(repo.user || '未设置身份')}</footer>`
+  <footer>${ico('git-branch',14)}${esc(branchName())}<i></i>${ico('circle-check',14)}${repo.files.length?repo.files.length+' 个文件有改动':'工作区干净'}<div class="spacer"></div>${demo===repo.cwd?(repo.lesson==='unsafe'?'练习环境已变化':'练习仓库 · 远端在本机'):'本地仓库'}<i></i>${ico('user-round',14)}${esc(repo.user || '未设置身份')}</footer>`
   $('nav').scrollTop=scroll
   guide.render()
   if(state.view==='work') work()
@@ -309,7 +309,7 @@ function workTree(files,ready) {
     }
     return html+node.files.map(f=>fileRow(f,ready,depth)).join('')
   }
-  return `<h3 data-name=".">${ready?'已暂存 · 本次提交':'未暂存'} <small>${files.length}</small>
+  return `<h3 data-name=".">${ready?'已暂存 · 本次提交':'未暂存 · 不会提交'} <small>${files.length}</small>
     ${files.length&&!conflicts().length?button(group,icon,label,'bulk',label):''}</h3>`+rows(root,'',0)
 }
 function workingList(){
@@ -335,7 +335,7 @@ function work() {
   <div class="bar"><h1>工作区</h1><div class="spacer"></div>${button('op-ignore','file-text','编辑 .gitignore')}${repo.operation||unresolved.length?'':button('put','archive','贮藏当前改动','','贮藏')}</div>
   ${operationPanel(unresolved.length)}
   <div id="list">${workingList()}</div>
-  ${repo.operation||unresolved.length?'':`<div class="commit"><textarea placeholder="描述这次改动…" id="draft">${esc(draft)}</textarea>
+  ${repo.operation||unresolved.length?'':`<div class="commit">${ready.length?'':'<div class="commit-hint">尚未选择内容。先暂存要提交的改动。</div>'}<textarea placeholder="描述这次改动…" id="draft">${esc(draft)}</textarea>
   <button class="primary" data-act="commit" ${ready.length?'':'disabled'}>${ico('git-commit-horizontal')}提交到 ${esc(branchName())}</button></div>`}</div>
   <div id="diff"></div>`
   preview()
@@ -465,8 +465,8 @@ function reset() {
   Object.assign(state,{selected:'',file:'',filter:'',query:'',limit:150,expanded:false})
   app.classList.remove('drawer')
 }
-async function open(cwd, op='open', restoring=false) {
-  const result=await api(op,{cwd,restoring})
+async function open(cwd, op='open', restoring=false,mode='') {
+  const result=await api(op,{cwd,restoring,mode})
   if(op!=='demo')guide.stop()
   foldedFolders.clear()
   if(repo?.cwd)drafts.set(repo.cwd,draft)
@@ -474,7 +474,10 @@ async function open(cwd, op='open', restoring=false) {
   repo=result
   prefs.opened()
   windows=result.windows
-  if(op==='demo') demo=repo.cwd
+  if(op==='demo'){
+    demo=repo.cwd
+    repo.lesson=await api('lesson')
+  }
   else localStorage.recent=JSON.stringify([repo.cwd,...recent().filter(r=>r!==repo.cwd)].slice(0,5))
   draft=drafts.get(repo.cwd)||''
   reset()
@@ -487,10 +490,11 @@ async function refresh(automatic=false) {
   const fileTop=$('.working #list')?.scrollTop || 0
   const previous=repo
   const next=await api('state',{limit:state.limit,filter:state.filter,route:repo.revision})
+  if(repo===previous&&repo.cwd===demo)next.lesson=await api('lesson')
   if(repo!==previous)return
   if(next.revision===repo.revision){
     next.history=repo.history
-    if(automatic&&next.index===repo.index&&next.operation===repo.operation&&JSON.stringify(next.files)===JSON.stringify(repo.files)&&JSON.stringify(next.stashes)===JSON.stringify(repo.stashes)&&JSON.stringify(next.remotes)===JSON.stringify(repo.remotes)&&next.user===repo.user&&next.email===repo.email){
+    if(automatic&&next.lesson===repo.lesson&&next.index===repo.index&&next.operation===repo.operation&&JSON.stringify(next.files)===JSON.stringify(repo.files)&&JSON.stringify(next.stashes)===JSON.stringify(repo.stashes)&&JSON.stringify(next.remotes)===JSON.stringify(repo.remotes)&&next.user===repo.user&&next.email===repo.email){
       if(state.view==='work'&&state.file)await preview()
       return
     }
@@ -501,7 +505,7 @@ async function refresh(automatic=false) {
   if($('.working #list'))$('#list').scrollTop=fileTop
 }
 const prefs=preferences({api,dialog,button,esc,toast,context:()=>repo,refresh,run,idle:()=>!busy&&!$('dialog[open]')&&!$('#branch-menu:not([hidden])')&&!document.hidden&&!document.activeElement?.matches('input,textarea,select')&&!$('.line.marked')})
-const terminal=createTerminal({api,ico,esc,context:()=>repo,complete,showLogs})
+const terminal=createTerminal({api,ico,esc,context:()=>repo,complete,showLogs,viewCommit:()=>{reset();state.view='history';state.selected=repo.head;render()}})
 const journal=createJournal({api,esc,dialog,field,button,showLogs,mutate})
 const collaboration=createCollaboration({api,context:()=>repo,dialog,esc,button,field,mutate,open})
 const integration=createIntegration({api,context:()=>repo,dialog,esc,ico,button,mutate,collaboration})
@@ -509,6 +513,7 @@ const accounts=createAccounts({api,context:()=>repo,git:()=>gitInfo,ico,esc,butt
 const actions=createActions({collaboration,api,context:()=>({repo,state,raw}),dialog,button,field,esc,ico,toast,mutate,selectRow})
 const branches=createBranches({context:()=>repo,button,ico,esc,dialog,field,stashMenu,api,actions})
 const guide=createGuide({ico,esc,button,context:()=>({repo,demo}),open,preview:(...args)=>terminal.preview(...args),
+  focusFile:name=>{reset();state.view='work';state.file=name;state.staged=false;render()},
   navigate:view=>{reset();state.view=view;render()},run,openDialog})
 function mutate(action,data={},message='操作完成'){
   return terminal.preview(action,data,message)
@@ -592,7 +597,7 @@ async function enterGit() {
   }
   try {
     await open('','demo')
-    if(last===null)guide.start()
+    if(last===null||localStorage.intro==='active')guide.resume()
   }
   catch(e) { setupGit(gitInfo);throw e }
 }
@@ -669,7 +674,7 @@ async function act(action,el) {
       if(path&&$('#path'))$('#path').value=path
       break
     }
-    case 'demo': return open('','demo')
+    case 'demo': await open('','demo');return guide.resume()
     case 'recent': return open(recent()[index])
     case 'choose': return open(val('path'))
     case 'init':

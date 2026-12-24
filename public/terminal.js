@@ -12,7 +12,7 @@ const descriptions = {
   lfs:'大文件', gc:'维护', help:'帮助'
 }
 
-export function createTerminal({api,ico,esc,context,complete,showLogs}) {
+export function createTerminal({api,ico,esc,context,complete,showLogs,viewCommit}) {
   const box=document.querySelector('#terminal')
   const find=selector=>box.querySelector(selector)
   let plan,job,term,fit,observer,mode,diagnostic,catalog=[]
@@ -83,7 +83,7 @@ export function createTerminal({api,ico,esc,context,complete,showLogs}) {
     const prepared=await api('prepare',{action,head:ctx.head,branch:ctx.branch,index:ctx.index,...data})
     if((fromEditor&&mode!=='edit')||(action==='fetch'&&!document.querySelector('#modal').open)){await api('cancel',{ticket:prepared.ticket});return}
     plan=prepared
-    job={action,data,message}
+    job={action,data,message,before:ctx.head}
     shell(plan.cwd)
     const removing=action==='dropStash'||action==='clearStashes'
     const destructive=['discard','remove','reset','discardLines','deleteTag','deleteRemote','deleteRemoteTag','rebase'].includes(data.tool)
@@ -92,6 +92,14 @@ export function createTerminal({api,ico,esc,context,complete,showLogs}) {
       action==='forceDeleteBranch'?'跳过合并检查，未保留的提交可能丢失。':
       removing?(action==='dropStash'?'删除贮藏 '+data.id.slice(0,7):'清空全部 '+data.stash_ids.length+' 条贮藏')+'，此操作无法直接撤销。':'请核对目录和命令，取消不会执行。'
     find('.term-content').innerHTML='<div class="pending-lines">'+plan.lines.map(line=>'<div><b>$</b><pre>'+esc(line)+'</pre></div>').join('')+'</div><div id="pty"></div>'
+    if(action==='commit'||['stageGroup','unstageGroup'].includes(action)){
+      const items=ctx.files.filter(f=>action==='commit'?!f.conflict&&![' ','?'].includes(f.x):
+        (data.name==='.'||f.name.startsWith(data.name+'/'))&&(action==='stageGroup'?f.y!==' ':![' ','?'].includes(f.x)))
+      const names=items.slice(0,3).map(f=>f.name).join(', ')+(items.length>3?'…':'')
+      const summary=action==='commit'?'将提交已暂存内容到本机 '+(ctx.branch||'HEAD')+' · '+names+' · 另有 '+(ctx.files.length-items.length)+' 个文件不会提交。':
+        (action==='stageGroup'?'选入本次提交':'取消暂存，保留磁盘内容')+' · '+items.length+' · '+names
+      find('.pending-lines').insertAdjacentHTML('afterbegin','<div class="sync-preview">'+esc(summary)+'</div>')
+    }
     if(action==='connection'){
       const desc={clone:'克隆到 '+data.name,login:'使用 Git Credential Manager 授权',logout:'注销系统凭据中的 '+data.account,removeRemote:'移除本地远程配置与跟踪记录，不删除服务器仓库。'}
       if(desc[data.tool])find('#pty').insertAdjacentHTML('beforebegin','<div class="sync-preview">'+esc(desc[data.tool])+'</div>')
@@ -153,9 +161,13 @@ export function createTerminal({api,ico,esc,context,complete,showLogs}) {
         diagnostic=result.diagnostic
         if(!result.saved)outputError(Error('无法保存操作历史，请检查 Data/Logs 写入权限。'))
         term.options.disableStdin=true
-        try{await complete(job,ok)}catch(e){outputError(e)}
+        let verified=false
+        try{
+          await complete(job,ok)
+          verified=ok&&job.action==='commit'&&context().head&&context().head!==job.before
+        }catch(e){outputError(e)}
         const counts=result.changes
-        const summary=job.action!=='fetch'?'':counts?
+        const summary=ok&&job.action==='commit'?(verified?'<strong>已在本机创建提交。未执行推送。</strong>'+button('inspect','git-commit-horizontal','查看这次提交'):'结果待确认'):job.action!=='fetch'?'':counts?
           '<strong class="fetch-summary" role="status">新增 '+counts.added+'　更新 '+counts.updated+'　清理 '+counts.removed+'</strong>':
           '<span>未能读取分支统计</span>'
         state('done',ok?'已完成':result.code===130?'已停止':'执行失败',
@@ -187,6 +199,7 @@ export function createTerminal({api,ico,esc,context,complete,showLogs}) {
         await manual(mode==='done'?'git ':job.data.text)
       }else if(key==='execute')await execute()
       else if(key==='stop'){el.disabled=true;await call('stop')}
+      else if(key==='inspect'){close();viewCommit()}
       else if(key==='diagnose')showLogs([diagnostic])
     }catch(err){
       if(!box.open)return

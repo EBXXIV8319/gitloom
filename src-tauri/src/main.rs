@@ -69,6 +69,7 @@ struct Request {
     text: String,
     ticket: u64,
     restoring: bool,
+    guided: bool,
     cols: u16,
     rows: u16,
 }
@@ -269,7 +270,7 @@ impl Desktop {
         }
         if matches!(q.op.as_str(), "open" | "demo") {
             let repo = if q.op == "demo" {
-                practice::open(&self.data, exe)?
+                practice::open(&self.data, exe, q.mode == "fresh")?
             } else {
                 Repo::open(exe, &q.cwd, false)?
             };
@@ -300,6 +301,9 @@ impl Desktop {
             root: q.cwd.clone(),
         };
         match q.op.as_str() {
+            "lesson" => Ok(json!(
+                practice::progress(&self.data, &repo).unwrap_or("unsafe")
+            )),
             "journal" => Ok(
                 json!({"key":journal::key(&repo),"rows":journal::list(&self.data),"points":repo.points()?,"logs":error::list(&self.data)}),
             ),
@@ -311,6 +315,9 @@ impl Desktop {
             "accountApi" => repo.account_api(q),
             "prepare" => {
                 self.pending = None;
+                if q.guided {
+                    practice::verify(&self.data, &repo)?;
+                }
                 accounts::reject_secrets(q)?;
                 let mut repo = repo;
                 if q.action == "init" {
@@ -374,6 +381,9 @@ impl Desktop {
                     .take()
                     .filter(|p| p.ticket == q.ticket && p.repo.exe == *exe)
                     .ok_or("预览已过期，请重新确认命令。")?;
+                if plan.request.guided {
+                    practice::verify(&self.data, &plan.repo)?;
+                }
                 if !q.checkpoint {
                     plan.point = None;
                 }
