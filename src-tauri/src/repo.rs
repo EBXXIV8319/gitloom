@@ -708,7 +708,10 @@ impl Repo {
             }
             "stage" | "unstage" | "stageGroup" | "unstageGroup" => self.check_stage(q)?,
             "commit" => {
-                check(!branch.is_empty(), "当前处于分离状态，请先新建分支。")?;
+                check(
+                    !branch.is_empty(),
+                    "当前正在查看历史版本。请先新建分支，再提交改动。",
+                )?;
                 check(!msg.is_empty(), "请填写提交说明")?;
                 check(!self.status()?.iter().any(|f| f.conflict), "请先解决冲突")?;
                 check(

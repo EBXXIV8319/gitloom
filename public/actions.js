@@ -52,7 +52,7 @@ export function createActions({collaboration,api,context,dialog,button,field,esc
         item('details','file-text','查看提交详情')+copy('full','复制完整哈希')+copy('short','复制短哈希')+copy('message','复制提交说明')+
         sep+item('compareHead','columns-2','与 HEAD 比较')+item('previous','columns-2','与上一提交比较',c.parents.length?'':'初始提交没有父提交')+
         item('compare','columns-2','选择另一提交比较…')+sep+item('branchAt','git-fork','从此提交创建分支…')+item('tag','tag','创建标签…')+
-        item('detach','git-branch','分离检出…')+item('cherry','git-pull-request','拣选提交…')+item('revert','undo-2','反向提交（Revert）…')+
+        item('detach','git-branch','切换到此版本…')+item('cherry','git-pull-request','应用此提交…')+item('revert','undo-2','撤销此次改动…')+
         item('reset','refresh-cw','重置到此提交…','',true)+sep+item('export','arrow-down-to-line','导出补丁…',c.parents.length>1?'合并提交请使用版本比较':'')+item('web','cloud',checking,checking)
     }
     if(row.matches('.file')){
@@ -171,8 +171,8 @@ export function createActions({collaboration,api,context,dialog,button,field,esc
         return
       }
       case 'detach':case 'merge':case 'squash':case 'rebase':case 'cherry':case 'revert':{
-        const title={detach:'分离检出',merge:'合并到当前分支',squash:'压缩合并到暂存区',rebase:'将当前分支变基到目标',cherry:'拣选到当前分支',revert:'创建反向提交'}[key]
-        return form(title,help(key)+'<p>目标：'+esc(name||short)+' · '+short+'</p><p>当前分支：'+esc(repo.branch)+'</p>'+(parents?.length>1?'<p>合并提交以第一父提交为基准。</p>':'')+(key==='rebase'?'<p class="warning">变基可能改写提交历史。</p>':''),()=>execute(key,{id,upstream:ref?.ref||'',syncHint:title+' · '+(name||short)}))
+        const title={detach:'切换到此版本',merge:'合并到当前分支',squash:'压缩合并到暂存区',rebase:'将当前分支变基到目标',cherry:'应用到当前分支',revert:'撤销此次改动'}[key]
+        return form(title,help(key)+'<p>目标：'+esc(name||short)+' · '+short+'</p><p>当前分支：'+esc(repo.branch)+'</p>'+(parents?.length>1?'<p>合并提交以第一父提交为基准。</p>':'')+(key==='rebase'?'<p class="warning">变基会改写当前分支的提交历史。</p>':''),()=>execute(key,{id,upstream:ref?.ref||'',syncHint:title+' · '+(name||short)}))
       }
       case 'log':{
         const rows=await inspect('reflog')

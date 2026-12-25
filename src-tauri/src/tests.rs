@@ -345,6 +345,24 @@ fn initial(r: &Repo) {
 }
 
 #[test]
+fn new_repository_mit_template_uses_the_requested_holder() {
+    let (_dir, repo) = setup();
+    let req = Request {
+        action: "init".into(),
+        templates: vec!["mit".into()],
+        message: "Sample Team".into(),
+        ..Default::default()
+    };
+    let patch = repo.prepare_patch(&req).unwrap();
+    assert!(patch.body.contains("+MIT License"));
+    assert!(patch.body.contains(&format!(
+        "+Copyright (c) {} Sample Team",
+        chrono::Local::now().format("%Y")
+    )));
+    assert!(patch.body.contains("+Permission is hereby granted"));
+}
+
+#[test]
 fn connections_reject_embedded_secrets_and_unsafe_targets() {
     let (base, r) = setup();
     let mut q = action(&r, "connection", "");

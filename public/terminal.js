@@ -6,7 +6,7 @@ const descriptions = {
   reflog:'查找丢失的提交', bisect:'二分查找', grep:'搜索内容', shortlog:'提交统计',
   add:'暂存', restore:'恢复文件', rm:'删除文件', mv:'移动文件', commit:'提交',
   branch:'管理分支', switch:'切换分支', checkout:'检出', merge:'合并', rebase:'变基',
-  'cherry-pick':'拣选提交', revert:'反向提交', reset:'重置', stash:'贮藏', clean:'清理未跟踪文件',
+  'cherry-pick':'应用此提交', revert:'撤销此次改动', reset:'重置', stash:'贮藏', clean:'清理未跟踪文件',
   clone:'克隆', init:'初始化', fetch:'抓取', pull:'拉取', push:'推送', remote:'管理远程',
   tag:'管理标签', worktree:'管理工作区', submodule:'子模块', 'sparse-checkout':'稀疏检出',
   config:'配置', apply:'应用补丁', 'format-patch':'生成补丁', bundle:'打包仓库', archive:'导出快照',
@@ -20,7 +20,7 @@ const flags={
     '-d':'删除已合并分支','-D':'强制删除，可能丢失提交','--merged':'列出已合并分支','--no-merged':'列出未合并分支',
     '--contains':'包含指定提交的分支','--track':'建立上游','--no-track':'不建立上游','--set-upstream-to':'指定上游','--unset-upstream':'取消上游跟踪'
   },
-  switch:{'-c':'新建并切换分支','-C':'重置或新建分支并切换','--track':'建立上游','--no-track':'不建立上游','--detach':'分离检出'},
+  switch:{'-c':'新建并切换分支','-C':'重置或新建分支并切换','--track':'建立上游','--no-track':'不建立上游','--detach':'切换到此版本'},
   checkout:{'-b':'新建并切换分支','--ours':'采用当前版本','--theirs':'采用传入版本'},
   status:{'-s':'精简输出','-b':'显示分支信息','--ignored':'显示忽略项'},
   diff:{'--cached':'查看已暂存差异','--stat':'查看改动统计','--name-only':'只显示文件名'},

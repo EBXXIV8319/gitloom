@@ -9,9 +9,10 @@ export function openMap({repo,esc,ico,select,filter}){
   const tool=(key,icon,title)=>'<button type="button" data-map="'+key+'" title="'+title+'" aria-label="'+title+'">'+ico(icon)+'</button>'
   box.innerHTML='<div class="map-head">'+ico('git-fork',20)+'<strong>提交图谱</strong><span class="map-repo">'+esc(repo.name)+' / '+esc(filter||'所有分支')+'</span>'+
     '<div class="spacer"></div><label class="search">'+ico('search')+'<input type="search" placeholder="搜索提交、作者或哈希"></label>'+
+    '<div class="map-results" hidden><b role="status"></b>'+tool('prev','arrow-up','上一个匹配项')+tool('next','arrow-down','下一个匹配项')+'</div>'+
     tool('close','x','关闭')+'</div><div class="map-field"><canvas tabindex="0" aria-label="提交图谱"></canvas><div class="map-tip" role="tooltip"></div>'+
     '<div class="map-tools">'+tool('out','minus','缩小')+'<output></output>'+tool('in','plus','放大')+tool('fit','maximize-2','适应窗口')+'</div>'+
-    '<div class="map-legend"><span></span><b></b></div></div>'
+    '<div class="map-legend"><span></span></div></div>'
   document.body.append(box)
   box.showModal()
   const find=s=>box.querySelector(s),canvas=find('canvas'),ctx=canvas.getContext('2d'),tip=find('.map-tip'),query=find('input')
@@ -50,7 +51,8 @@ export function openMap({repo,esc,ico,select,filter}){
   let remaining=nodes.length>650?28:96
   if(nodes.length<200||!motion){sim.tick(remaining);remaining=0}
   let width,height,scale=1,base=1,dx=0,dy=0,hover=null,drag=null,frame=0
-  let hits=nodes,active=0,hoverLabel=null
+  const results=find('.map-results')
+  let hits=nodes,active=-1,hoverLabel=null
   const start=performance.now()
   const order=[...nodes].sort((a,b)=>Number(b.head)-Number(a.head)||b.refs.length-a.refs.length||b.near.size-a.near.size)
   function fit(){
@@ -215,9 +217,12 @@ export function openMap({repo,esc,ico,select,filter}){
     drag=null;canvas.style.cursor='grab'
   }
   canvas.onpointercancel=()=>{drag=null;highlight(null)}
-  function locate(){
+  function locate(step){
+    if(!hits.length)return
+    if(active<0)active=step<0?hits.length-1:0
+    else active=(active+step+hits.length)%hits.length
     const n=hits[active]
-    if(!n)return
+    results.querySelector('b').textContent=(active+1)+' / '+hits.length
     remaining=0
     scale=Math.max(scale,1);dx=width/2-n.x*scale;dy=height/2-n.y*scale
     highlight(n);paint()
@@ -225,13 +230,15 @@ export function openMap({repo,esc,ico,select,filter}){
   query.oninput=()=>{
     const q=query.value.toLowerCase().trim()
     hits=nodes.filter(n=>(n.match=n.search.includes(q)))
-    find('.map-legend b').textContent=q?'匹配 · '+hits.length:''
-    active=0;highlight(null);paint()
+    results.hidden=!q
+    results.querySelector('b').textContent=q?'匹配 '+hits.length:''
+    for(const button of results.querySelectorAll('button'))button.disabled=!hits.length
+    active=-1;highlight(null);paint()
   }
   box.onkeydown=e=>{
     if(e.key==='Enter'&&e.target===query&&!e.isComposing){
       e.preventDefault()
-      if(hits.length){locate();canvas.focus()}
+      if(hits.length){locate(0);canvas.focus()}
       return
     }
     if(e.target!==canvas)return
@@ -242,12 +249,13 @@ export function openMap({repo,esc,ico,select,filter}){
     }
     if(e.key==='+'||e.key==='-')zoom(e.key==='+'?1.3:1/1.3)
     if(e.key.startsWith('Arrow')&&hits.length){
-      e.preventDefault();active=(active+(['ArrowUp','ArrowLeft'].includes(e.key)?-1:1)+hits.length)%hits.length;locate()
+      e.preventDefault();locate(['ArrowUp','ArrowLeft'].includes(e.key)?-1:1)
     }
   }
   box.onclick=e=>{
     const op=e.target.closest('[data-map]')?.dataset.map
     if(op==='close')box.close()
+    if(op==='prev'||op==='next'){locate(op==='prev'?-1:1);canvas.focus()}
     if(op==='in'||op==='out')zoom(op==='in'?1.3:1/1.3)
     if(op==='fit'){highlight(null);fit()}
   }

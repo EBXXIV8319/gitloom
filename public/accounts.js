@@ -74,7 +74,7 @@ export function createAccounts({preferences,api,context,git,ico,esc,button,dialo
   }
   async function clone(){
     info=await api('accounts',{host})
-    frame('克隆仓库',note('克隆与推送使用 Git 传输账号。协作授权用于 API，能读取不代表能推送。')+field('cloneURL','仓库地址',pendingClone?.url||'','https://github.com/owner/project.git')+
+    frame('克隆仓库',note('克隆需要读取权限，推送需要写入权限。请选用有相应权限的账号。')+field('cloneURL','仓库地址',pendingClone?.url||'','https://github.com/owner/project.git')+
       '<div class="auth-row host">'+field('clonePath','目标目录（新建或空目录）',pendingClone?.path||'','D:/projects/project')+btn('browse','folder-open','浏览')+'</div>'+
       accountList('cloneUser','HTTPS 账号 · '+host,'使用系统凭据')+
       '<div class="auth-row">'+btn('back','chevron-left','返回')+(context()?btn('cloneLogin','user-round','账号与授权'):'')+btn('test','circle-check','测试连接')+'</div>','startClone','预览克隆')

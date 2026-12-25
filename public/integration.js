@@ -61,8 +61,8 @@ export function createIntegration({collaboration,showGraph,api,context,dialog,es
     const base=stages[1],ours=stages[2],theirs=stages[3]
     const editable=!binary&&!deleted
     const rebase=repo.operation==='rebase'
-    const left=(rebase?'当前 · 新基底':'当前版本')+' · '+(repo.branch||'HEAD')+' '+repo.head.slice(0,8)
-    const right=(rebase?'传入 · 重放提交':'传入版本')+(data.incoming?' · '+data.incoming:'')
+    const left=(rebase?'已更新的版本':'当前版本')+' · '+(repo.branch||'HEAD')+' '+repo.head.slice(0,8)
+    const right=(rebase?'正在应用的提交':'传入版本')+(data.incoming?' · '+data.incoming:'')
     const special=renames.length?'重命名冲突':!ours||!theirs?'删除或路径冲突':binary?'非文本冲突':'合并编辑器'
     const pane=(key,title,stage)=>'<section><h3 title="'+esc(title)+'">'+esc(title)+'<small>'+(stage?stage.id.slice(0,8):'无此路径')+'</small></h3>'+
       (stage&&stage.text!==null?'<textarea wrap="off" readonly aria-label="'+esc(title)+'" id="merge-'+key+'"></textarea>':

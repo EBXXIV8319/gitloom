@@ -43,7 +43,7 @@ const selected = () => entries().find(c=>entryKey(c)===state.selected)
 const conflicts = () => repo.files.filter(f=>f.conflict)
 const stageable = () => repo.files.filter(f=>!f.conflict&&f.y!==' ')
 const staged = () => repo.files.filter(f=>!f.conflict&&![' ','?'].includes(f.x))
-const operationLabel = () => ({merge:'合并',rebase:'变基','cherry-pick':'拣选提交',revert:'撤销提交'})[repo.operation]
+const operationLabel = () => ({merge:'合并',rebase:'变基','cherry-pick':'应用此提交',revert:'撤销提交'})[repo.operation]
 
 function toast(msg) {
   clearTimeout(timer)
@@ -162,7 +162,7 @@ function history() {
   $('article').innerHTML=`<div class="timeline">
   <div class="bar ${stash?'stash-bar':''}"><h1>${stash?'贮藏区':'提交历史'}</h1>
   ${stash?`<div class="stash-tools">
-    ${button('put','plus','新建贮藏','','新建')}
+    ${button('put','plus','收起当前改动','','新建')}
     ${button('apply','undo-2','恢复并保留贮藏','','恢复')}
     ${button('pop','arrow-down-to-line','恢复成功后移除贮藏','','恢复并移除')}
     ${button('stashBranch','git-branch','恢复到新分支','','新分支')}
@@ -204,6 +204,16 @@ function leaveSearch(){
 }
 function drawRows() {
   const q=state.query.toLowerCase(), stash=state.view==='stash'
+  const pattern=q.trim()?new RegExp(state.query.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),'giu'):null
+  const highlight=text=>{
+    if(!pattern)return esc(text)
+    let html='',start=0
+    for(const match of text.matchAll(pattern)){
+      html+=esc(text.slice(start,match.index))+'<mark>'+esc(match[0])+'</mark>'
+      start=match.index+match[0].length
+    }
+    return html+esc(text.slice(start))
+  }
   const search=state.search
   const rows=search?search.rows:entries().filter(c=>[c.title,c.author,c.id,stash?'stash@{'+c.slot+'}':''].join(' ').toLowerCase().includes(q))
   const {chart,width}=graph(stash?[]:repo.history)
@@ -218,7 +228,7 @@ function drawRows() {
     if(!byId.has(ref.id))byId.set(ref.id,[])
     byId.get(ref.id).push(ref)
   }
-  const header=`<div class="tr th"><span>${stash?'编号':'图谱'}</span><span>${stash?'贮藏说明':'提交信息'}</span><span>作者</span><span>${stash?'贮藏时间':'提交时间'}</span><span>哈希</span></div>`
+  const header=`<div class="tr th"><span>${stash?'编号':q?'':'图谱'}</span><span>${stash?'贮藏说明':'提交信息'}</span><span>作者</span><span>${stash?'贮藏时间':'提交时间'}</span><span>哈希</span></div>`
   const marks=state.comparison?.revision===repo.revision&&!stash?state.comparison.labels:null
   const renderRow=c=>{
     const g=chart.get(c.id)
@@ -229,13 +239,13 @@ function drawRows() {
     }).join('')
     return `<button class="tr row ${state.selected===entryKey(c)?'selected':''}" data-act="select" data-id="${entryKey(c)}" ${stash?`data-slot="${c.slot}" aria-haspopup="menu"`:''}>
     <span class="graph">${stash?`<code>stash@{${c.slot}}</code>`:q?ico('git-commit-horizontal'):`<svg width="${width}" height="42">${g.svg}</svg>`}</span>
-    <span class="title" title="${esc(c.title)}">${!stash&&c.id===repo.head?'<span class="badge here">我在这里</span>':''}${marks?.has(c.id)?'<span class="badge here">'+esc(marks.get(c.id))+'</span>':''}${badges}<span>${esc(c.title)}</span></span>
-    <span class="author">${c.author?avatar(c.author):''}<span>${esc(c.author || '本地')}</span></span>
-    <time title="${new Date(c.time*1000).toLocaleString()}">${age(c.time)}</time><code>${c.id.slice(0,7)}</code></button>`
+    <span class="title" title="${esc(c.title)}">${!stash&&c.id===repo.head?'<span class="badge here">当前位置</span>':''}${marks?.has(c.id)?'<span class="badge here">'+esc(marks.get(c.id))+'</span>':''}${badges}<span>${highlight(c.title)}</span></span>
+    <span class="author">${c.author?avatar(c.author):''}<span>${highlight(c.author || '本地')}</span></span>
+    <time title="${new Date(c.time*1000).toLocaleString()}">${age(c.time)}</time><code>${highlight(c.id.slice(0,7))}</code></button>`
   }
   const searchBar=stash||!q.trim()?'':'<div class="search-scope">'+(search?
-    (search.pending?'搜索中…':(state.filter?'当前分支':'全部历史')+' · '+rows.length)+button('leaveSearch','x',search.pending?'取消':'返回', '',search.pending?'取消':'返回'):
-    '已加载 · '+repo.history.length+button('searchHistory','search','搜索完整历史','','搜索完整历史'))+'</div>'
+    (search.pending?'搜索中…':(state.filter?'所选分支':'全部历史')+' · '+rows.length+(search.more?'+':''))+button('leaveSearch','x',search.pending?'取消':'返回', '',search.pending?'取消':'返回'):
+    '<strong>匹配 '+rows.length+'</strong> / 已加载 '+repo.history.length+button('searchHistory','search','搜索完整历史','','搜索完整历史'))+'</div>'
   const tail=(!rows.length&&!search?.pending?empty(q?(stash?'没有匹配的记录':search?(state.filter?'此分支无匹配':'全部历史无匹配'):'已加载范围内无匹配'):stash?'暂无贮藏':'暂无提交'):'')+
   (!stash&&(search?search.more&&!search.pending:repo.history.length===state.limit&&state.limit<3000)?button(search?'searchHistory':'more','chevron-down','加载更多','more','加载更多'):'')
   const paint=()=>{
@@ -370,7 +380,7 @@ function work() {
   }
   $('article').className='working '+(state.expanded?'expanded':'')
   $('article').innerHTML=`<div id="files">
-  <div class="bar"><h1>工作区</h1><div class="spacer"></div>${button('op-ignore','file-text','编辑 .gitignore')}${repo.operation||unresolved.length?'':button('put','archive','贮藏当前改动','','贮藏')}</div>
+  <div class="bar"><h1>工作区</h1><div class="spacer"></div>${button('op-ignore','file-text','编辑 .gitignore')}${repo.operation||unresolved.length?'':button('put','archive','贮藏当前改动','','收起改动')}</div>
   ${operationPanel(unresolved.length)}
   <div id="list">${workingList()}</div>
   ${repo.operation||unresolved.length?'':`<div class="commit">${ready.length?'':'<div class="commit-hint">尚未选择内容。先暂存要提交的改动。</div>'}<textarea placeholder="描述这次改动…" id="draft">${esc(draft)}</textarea>
@@ -493,7 +503,7 @@ const field=(key,title,value='',placeholder='')=>`<label class="field">${title}<
 function openDialog() {
   dialog('打开已有仓库',`${repo?'<p><code>'+esc(repo.cwd)+'</code> · '+esc(branchName())+'</p>':''}<p>仅打开你信任的项目。提交和切换分支时可能执行仓库中的 Git 钩子。</p>
     ${field('path','项目文件夹','','文件夹绝对路径')}
-    <div class="options">${!repo||windows?button('browse','folder-open','浏览文件夹','','浏览'):''}${button('net-clone','cloud-download','克隆仓库','','从远程克隆')}${button('init','folder-plus','将该路径初始化为Git仓库','','将该路径初始化为Git仓库')}</div>
+    <div class="options">${!repo||windows?button('browse','folder-open','浏览文件夹','','浏览'):''}${button('net-clone','cloud-download','克隆仓库','','从远程克隆')}${button('init','folder-plus','在此新建仓库','','在此新建仓库')}</div>
     ${repo?starred():''}${recent().length?'<h3>最近打开</h3>':''}${recent().map((dir,i)=>`<button type="button" class="option" data-act="recent" data-i="${i}">${ico('folder-git-2')}<span>${esc(dir)}</span></button>`).join('')}
     ${button('demo','layers','打开练习仓库','option','练习仓库')}`,'choose','打开')
 }
@@ -695,9 +705,12 @@ async function enterGit() {
   app.innerHTML='<div class="loading"><img src="/logo.svg" width="44">GitLoom<span>正在打开仓库…</span></div>'
   const last=await api('resume')
   function welcome(){
-    app.innerHTML='<div class="setup"><div class="setup-inner welcome"><img src="/logo.svg" alt="" width="52"><h1>GitLoom</h1><p>选择工作区</p>'+
-      button('open','folder-open','打开已有仓库','option','打开已有仓库'+ico('chevron-right'))+
-      button('demo','book-open','进入练习仓库','option','进入练习仓库'+ico('chevron-right'))+'</div></div>'
+    const choice=(action,icon,title,hint)=>button(action,icon,title,'option',
+      '<span><strong>'+title+'</strong><small>'+hint+'</small></span>'+ico('chevron-right'))
+    app.innerHTML='<div class="setup"><div class="setup-inner welcome"><h1><img src="/logo.svg" alt="" width="42">GitLoom</h1>'+
+      choice('open','folder-open','打开已有仓库','选择本地项目，也可以在文件夹里新建仓库')+
+      choice('net-clone','cloud-download','克隆仓库','输入远程仓库地址，下载到本机')+
+      choice('demo','book-open','进入练习仓库','试试图谱、提交和推送，所有操作都在本机完成')+'</div></div>'
   }
   if(last===null)return welcome()
   if(last){
@@ -868,7 +881,7 @@ async function act(action,el) {
       }
       if(r.kind==='remotes'){
         const entry=(key,icon,label)=>button(key,icon,label,'option',label).replace('<button','<button data-i="'+index+'"')
-        dialog(r.name,'<p>本地跟踪记录，不是实时查询。起点：'+r.id.slice(0,8)+'</p>'+
+        dialog(r.name,'<p>本地记录的起点：'+r.id.slice(0,8)+'</p>'+
           entry('independent','git-fork','独立创建，不设上游')+entry('tracked','git-branch','新建并跟踪')+
           entry('branchCompare','columns-2','分支比较')+entry('refHistory','history','查看提交历史'))
         return

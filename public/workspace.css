@@ -120,7 +120,12 @@ header [data-act=terminal] { color:var(--accent) }
 .map-tools { right:18px; background:var(--surface); border:1px solid var(--line); box-shadow:0 3px 10px #1423300c; border-radius:8px; gap:2px; padding:3px }
 .map-tools output { width:54px; text-align:center }
 .map-legend { left:22px; color:var(--muted); bottom:26px; pointer-events:none }
-.map-legend b { color:var(--accent) }
+.map-results:not([hidden]) { display:flex; align-items:center; gap:2px; color:var(--accent); background:var(--highlight); border-radius:6px }
+.map-results b { padding:0 8px 0 12px; font-size:13px; font-variant-numeric:tabular-nums }
+.map-results button { padding:0 6px; color:inherit }
+.map-results button:enabled:hover { background:var(--active) }
+.map-head .search input { width:clamp(110px,22vw,240px) }
+@media(max-width:720px){ .map-head:has(.map-results:not([hidden])) .map-repo { display:none } }
 .map-tip { position:absolute; z-index:2; pointer-events:none; padding:14px 16px; width:286px; background:var(--surface); box-shadow:0 8px 32px #1018281c; border:1px solid var(--line); border-top:3px solid var(--node); border-radius:8px; overflow-wrap:anywhere; opacity:0; transform:translateY(5px); transition:opacity .15s,transform .15s }
 .map-tip.visible { opacity:1; transform:none }
 .map-tip>div,.map-tip>footer { font-size:12px; color:var(--muted); gap:6px }
@@ -276,10 +281,12 @@ header [data-act=terminal] { color:var(--accent) }
 .badge.here{--badge:var(--accent);font-weight:600}
 .branch-base{font-size:13px;color:var(--ink);margin-top:6px}
 #branch-menu .menu-sub{font-size:12px;color:var(--ink)}
-.welcome { width:min(390px,90%) }
-.welcome h1 { margin:8px 0 24px }
-.welcome .option { height:54px; padding-inline:14px; border:1px solid var(--line); margin-bottom:12px; gap:12px; font-weight:500 }
-.welcome .option .icon:first-child { color:var(--accent) }
+.welcome { width:min(440px,90%) }
+.welcome h1 { display:flex; align-items:center; gap:12px; margin-bottom:26px }
+.welcome .option { height:auto; padding:14px; border:1px solid var(--line); border-radius:10px; margin-bottom:12px; gap:14px; text-align:left }
+.welcome .option span { white-space:normal }
+.welcome small { display:block; padding:0; margin-top:3px; background:none; color:var(--ink); font-size:13px; font-weight:400 }
+.welcome .option .icon:first-child { color:var(--accent); background:var(--highlight); padding:9px; width:38px; height:38px; border-radius:9px }
 .welcome .option .icon:last-child { margin-left:auto }
 .welcome .option:hover { background:var(--highlight);border-color:var(--accent) }
 #modal:has(.settings-tabs) { width:min(630px,94vw) }

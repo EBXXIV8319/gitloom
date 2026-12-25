@@ -1,8 +1,8 @@
 const titles={
   status:'查看工作区状态',diff:'比较内容差异',log:'查看提交历史',blame:'追溯每行来源',show:'查看对象详情',
   add:'暂存文件',restore:'还原文件',rm:'移除文件',commit:'记录提交',switch:'切换分支',checkout:'检出版本',
-  branch:'管理本地分支',merge:'合并提交',rebase:'变基，重放本地提交','cherry-pick':'拣选指定提交',
-  revert:'生成反向提交',reset:'重置版本',clean:'清理未跟踪文件',stash:'管理贮藏',apply:'应用补丁',
+  branch:'管理本地分支',merge:'合并提交',rebase:'以目标分支为起点重新应用本地提交','cherry-pick':'应用指定提交',
+  revert:'用新提交撤销改动',reset:'重置版本',clean:'清理未跟踪文件',stash:'管理贮藏',apply:'应用补丁',
   init:'初始化仓库',clone:'克隆仓库',pull:'拉取并整合远端提交',fetch:'抓取远程引用',push:'推送引用',
   'ls-remote':'读取远程引用',config:'读写 Git 配置',remote:'管理远程配置',worktree:'管理工作树',
   tag:'管理标签',lfs:'管理大文件',submodule:'管理子模块',mergetool:'启动外部合并工具',

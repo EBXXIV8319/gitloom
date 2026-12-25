@@ -49,7 +49,7 @@ export function createJournal({api,esc,dialog,field,button,showLogs,mutate}){
       }).join('')||'<p>当前仓库还没有恢复点。</p>')+'</div>'
     const help='<details class="recovery-help"><summary>我想撤回什么？</summary>'+
       '<p>选错文件：取消暂存，保留磁盘内容。</p>'+button('recoverWork','layers','检查暂存区','','检查暂存区')+
-      '<p>本地提交可在历史中撤销最近提交并保留修改。已共享时优先使用反向提交。不确定是否已推送时先比较分支。</p>'+
+      '<p>在「提交历史」里，未推送的提交可选「撤销最近提交」保留改动。已推送的提交可右键选「撤销此次改动」。</p>'+
       button('recoverHistory','history','检查提交','','检查提交')+
       '<p>误删分支：从恢复点或 Reflog 找到原提交，创建恢复分支。没有提交记录的文件无法据此恢复。</p>'+btn('points','git-branch','查看恢复点')+btn('reflog','undo-2','Reflog')+'</details>'
     dialog('操作历史与恢复','<div id="journal">'+help+nav+body+'</div>')

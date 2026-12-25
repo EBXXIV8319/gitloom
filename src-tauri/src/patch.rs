@@ -138,10 +138,16 @@ impl Repo {
                     ),
                     "mit" => (
                         "LICENSE",
-                        include_str!("../../LICENSE").replace("\r\n", "\n").replace(
-                            "2026 GitLoom contributors",
-                            &format!("{} {}", chrono::Local::now().format("%Y"), q.message.trim()),
-                        ),
+                        include_str!("../templates/mit.txt")
+                            .replace("\r\n", "\n")
+                            .replace(
+                                "{year and holder}",
+                                &format!(
+                                    "{} {}",
+                                    chrono::Local::now().format("%Y"),
+                                    q.message.trim()
+                                ),
+                            ),
                     ),
                     "node" => (".gitignore", "node_modules/\ndist/\n.env\n*.log\n".into()),
                     "rust" => (".gitignore", "target/\n.env\n*.log\n".into()),
