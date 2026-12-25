@@ -1603,6 +1603,17 @@ fn staging_scope_binds_content_and_paths() {
 }
 
 #[test]
+fn practice_created_through_an_alias_has_a_stable_root() {
+    let (base, r) = setup();
+    let alias = r.root.join("..");
+    let created = practice::open(&alias, &r.exe).unwrap();
+    let reopened = practice::open(base.path(), &r.exe).unwrap();
+    assert_eq!(created.root, dunce::canonicalize(&created.root).unwrap());
+    assert_eq!(created.root, reopened.root);
+    practice::verify(&alias, &reopened).unwrap();
+}
+
+#[test]
 fn practice_reopens_existing_work_without_resetting_it() {
     let (base, r) = setup();
     let p = practice::open(base.path(), &r.exe).unwrap();

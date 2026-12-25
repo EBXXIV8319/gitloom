@@ -3,6 +3,9 @@ use chrono::{Duration, Utc};
 use std::{fs, path::Path};
 
 pub fn open(data: &Path, exe: &Path) -> Result<Repo> {
+    // TEMP may use an 8.3 alias on Windows. Match Repo::open on later visits
+    // and keep the marker relative to that same directory.
+    let data = dunce::canonicalize(data)?;
     let marker = data.join("practice.json");
     if let Ok(bytes) = fs::read(&marker) {
         if let Ok(folder) = serde_json::from_slice::<String>(&bytes) {
@@ -17,7 +20,7 @@ pub fn open(data: &Path, exe: &Path) -> Result<Repo> {
     }
     let temp = tempfile::Builder::new()
         .prefix("practice-")
-        .tempdir_in(data)?;
+        .tempdir_in(&data)?;
     let repo = Repo {
         exe: exe.to_owned(),
         root: temp.path().join("aurora-web"),
@@ -177,7 +180,7 @@ export function Navbar() {
     )?;
     fs::write(
         marker,
-        serde_json::to_vec(repo.root.strip_prefix(data).unwrap()).unwrap(),
+        serde_json::to_vec(repo.root.strip_prefix(&data).unwrap()).unwrap(),
     )?;
     let _ = temp.keep();
     Ok(repo)
