@@ -1,5 +1,11 @@
 # Windows x64 发布检查
 
+## v1.6.2 正式版打包
+
+- 欢迎页可直接打开、克隆或进入练习仓库。历史列表高亮匹配文字，图谱支持点击上下箭头和键盘切换结果。
+- 简化分支操作与冲突说明，更新中英文 README 和简体中文配图。GitLoom 改用 Apache License 2.0，新建仓库仍可选择 MIT 模板。
+- Windows x64 便携包包含 19 项文件，新增 `NOTICE`。从[发布页](https://github.com/EBXXIV8319/gitloom/releases/tag/v1.6.2)下载 ZIP 和同名 `.sha256`，核对后解压，运行 `GitLoom.exe`。升级前请退出旧版并备份 `Data`。
+
 ## v1.6.1 正式版打包
 
 - 中英文 README 共用四张简体中文实机宣传图。操作说明移至 `docs/guide.md`。从 ZIP 解压后核对两份 README 与指南的 29 处本地引用，图片和文档可离线打开。
