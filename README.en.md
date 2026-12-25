@@ -1,5 +1,7 @@
 # GitLoom
 
+Source v1.5.1 (internal candidate): checked staging scope, more precise command previews and repository-aware diagnostics. The download points to the latest published release; check its tag before upgrading.
+
 [简体中文](README.md) · [Windows x64 portable download](https://github.com/EBXXIV8319/gitloom/releases/latest) · [Security](SECURITY.md)
 
 A portable Windows Git client. Inspect the graph, stage changes and see what a command will do before running it. GitLoom uses your Git installation and the system WebView2 runtime. No bundled Git, Chromium or local server.
@@ -42,6 +44,6 @@ cargo test --manifest-path src-tauri/Cargo.toml --release --locked
 .\build.ps1 -SideBySide
 ```
 
-The first build downloads locked dependencies. Cargo generates the English UI and embeds both languages. No npm or Tauri CLI required. Find the executable in `dist\1.5.0\GitLoom` and the ZIP and SHA-256 file in `dist`. Use `-SkipZip` for just the folder. Node.js 22+ is optional for `node --test test/impact.mjs`.
+The first build downloads locked dependencies. Cargo generates the English UI and embeds both languages. No npm or Tauri CLI required. Find the executable in `dist\1.5.1\GitLoom` and the ZIP and SHA-256 file in `dist`. Use `-SkipZip` for just the folder. Node.js 22+ is optional for `node --test test/impact.mjs`.
 
 GitLoom is [MIT licensed](LICENSE). See LICENSE.lucide, the xterm licenses in public/vendor and the packaged THIRD-PARTY.txt for dependencies.

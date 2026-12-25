@@ -156,6 +156,7 @@ pub fn commands(q: &Request) -> Result<Commands> {
 }
 
 pub struct Plan {
+    pub stage: Option<crate::repo::StageScope>,
     pub point: Option<crate::journal::Point>,
     pub guard: Option<String>,
     pub patch: Option<crate::patch::Patch>,
@@ -177,7 +178,7 @@ impl Plan {
             .point
             .as_ref()
             .map(|p| json!({"id":p.id,"command":format!("git {}",shell_words::join(p.command()))}));
-        json!({"ticket":self.ticket,"lines":lines,"args":self.commands,"point":point,"cwd":self.repo.root,"stale":self.stale,"patch":self.patch.as_ref().map(|p| &p.body)})
+        json!({"ticket":self.ticket,"lines":lines,"args":self.commands,"point":point,"cwd":self.repo.root,"stale":self.stale,"patch":self.patch.as_ref().map(|p| &p.body),"paths":self.stage.as_ref().map(|s|s.names())})
     }
     pub fn start(mut self, size: PtySize) -> Result<Running> {
         if self.guard != self.repo.guard(&self.request)? {
@@ -193,6 +194,9 @@ impl Plan {
                 Err(e) => return Err(e),
             }
         } else {
+            if let Some(scope) = &self.stage {
+                scope.verify(&self.repo, &self.request)?;
+            }
             self.repo.validate(&self.request)?;
             if self.request.action == "collab"
                 && self.repo.collab_commands(&self.request)? != self.commands
@@ -235,16 +239,31 @@ impl Plan {
             .and_then(|a| a.iter().find(|s| !s.starts_with('-')))
             .cloned()
             .unwrap_or_else(|| "git".into());
+        let context = Request {
+            action: self.request.action.clone(),
+            cwd: self.repo.root.clone(),
+            name: self.request.name.clone(),
+            remote: self.request.remote.clone(),
+            branch: self.request.branch.clone(),
+            source: self.request.source.clone(),
+            ..Default::default()
+        };
         thread::spawn(move || {
             let _patch = self.patch;
-            let result = execute(&self.repo, self.commands, size, &control, &output);
+            let result =
+                execute(&self.repo, self.commands, size, &control, &output).and_then(|code| {
+                    if let (0, Some(scope)) = (code, self.stage) {
+                        scope.confirm(&self.repo, &self.request)?;
+                    }
+                    Ok(code)
+                });
             let _ = output.send(Event::Exit(result));
         });
         Ok(Running {
             fetch,
             input,
             events,
-            action: self.request.action,
+            context,
             manual,
             verb,
             ticket: self.ticket,
@@ -274,7 +293,7 @@ pub struct Running {
     pub fetch: Option<FetchSnapshot>,
     input: Sender<Control>,
     events: Receiver<Event>,
-    pub action: String,
+    pub context: Request,
     pub manual: bool,
     verb: String,
     pub ticket: u64,

@@ -22,16 +22,45 @@ const options={
   '--':'后续按路径或名称处理','-A':'包括新增、修改和删除','-D':'强制删除本地分支','-f':'强制执行'
 }
 const readonly=['status','diff','log','show','blame','ls-remote','ls-files','rev-parse','grep']
+// Only split switches recognized for this verb. Option arguments can themselves look like flags.
+function parseOptions(cmd,rest){
+  const values={
+    clean:['-e','--exclude'],commit:['-m','-F','-C','-c','--message','--file','--author','--date','--trailer','--cleanup','--fixup','--squash'],
+    branch:['-u','--set-upstream-to','--format','--sort'],restore:['-s','--source'],
+    push:['-o','--push-option','--repo','--receive-pack','--exec'],tag:['-m','-F','--message','--file','--format','--sort'],
+    add:['--pathspec-from-file','--chmod']
+  }
+  const clusters={clean:'dfinqxX',restore:'SWpq',branch:'avvrdDfmMclC',commit:'ansvq',push:'nufdqv',add:'nfAvup',tag:'lnvd'}
+  const flags=[],operands=[],argumentsAt=new Set(),params=new Map()
+  for(let i=0;i<rest.length;i++){
+    const arg=rest[i]
+    if(arg==='--'){operands.push(...rest.slice(i+1));break}
+    if(!arg.startsWith('-')){operands.push(arg);continue}
+    const opt=values[cmd]?.find(v=>arg===v||arg.startsWith(v.length===2?v:v+'='))
+    if(opt){
+      flags.push(opt)
+      if(arg===opt)argumentsAt.add(++i)
+      params.set(opt,arg===opt?rest[i]:arg.slice(opt.length).replace(/^=/,''))
+    }else if(/^-[^-].+/.test(arg)&&[...arg.slice(1)].every(c=>clusters[cmd]?.includes(c))){
+      flags.push(...[...arg.slice(1)].map(c=>'-'+c))
+    }else flags.push(arg)
+  }
+  return {flags,operands,argumentsAt,params}
+}
+
 export function explain(args,action,data={},current=''){
   let at=0
   while(['--literal-pathspecs','--no-pager','-c'].includes(args[at]))at+=args[at]==='-c'?2:1
   const cmd=args[at],rest=args.slice(at+1)
-  const flags=rest.slice(0,rest.includes('--')?rest.indexOf('--'):rest.length)
+  const {flags,operands,argumentsAt,params}=parseOptions(cmd,rest)
   const has=(...keys)=>keys.some(k=>flags.some(s=>s===k||s.startsWith(k+'=')))
   const sub=rest[0],last=rest.at(-1)||'',isSwitch=cmd==='switch'||cmd==='checkout'
   const creating=isSwitch&&has('-c','-C','-b','-B','--create','--force-create')
   const parts=[[cmd,titles[cmd]||'无法可靠分析此命令']]
+  const dry=has('--dry-run')&&['commit','push','add','rm','clean','fetch'].includes(cmd)||
+    has('-n')&&['clean','add','rm','push'].includes(cmd)
   for(const [i,arg] of rest.entries()){
+    if(argumentsAt.has(i)||rest.indexOf('--')>=0&&i>rest.indexOf('--'))continue
     let label=options[arg.split('=')[0]]
     if(isSwitch){
       if(['-c','-b','--create'].includes(arg))label='创建分支'
@@ -42,7 +71,10 @@ export function explain(args,action,data={},current=''){
     }
     if(arg==='-m')label=cmd==='branch'?'重命名分支':cmd==='cherry-pick'||cmd==='revert'?'指定主线父提交':'指定说明'
     if(arg==='-u')label=cmd==='push'?'推送成功后设置上游':cmd==='stash'?'包括未跟踪文件':'更新已跟踪文件'
-    if(arg==='-d')label='删除指定引用'
+    if(arg==='-d'&&['branch','tag','push'].includes(cmd))label='删除指定引用'
+    if(arg==='-n'&&cmd==='commit')label='跳过提交检查钩子'
+    if(arg==='-M'&&cmd==='branch')label='重命名，可覆盖同名分支'
+    if(dry&&(arg==='--dry-run'||arg==='-n'))label='仅演练'
     if(cmd==='branch'){
       if(arg==='-c'||arg==='--copy')label='复制分支及配置，不切换'
       if(arg==='-C')label='强制复制，可覆盖同名分支'
@@ -55,6 +87,11 @@ export function explain(args,action,data={},current=''){
   }
   const impact={parts,branch:'不变',work:'不变',index:'不变',remote:'不修改',upstream:'不变',risk:1}
   const set=(values)=>Object.assign(impact,values)
+  if(dry){
+    parts[0][1]='仅演练'
+    if(['push','fetch'].includes(cmd))impact.remote='仅读取'
+    return impact
+  }
   const writes=()=>set({work:'更新文件',index:'同步更新',risk:2})
   if(!readonly.includes(cmd))impact.risk=2
   if(isSwitch){
@@ -71,10 +108,10 @@ export function explain(args,action,data={},current=''){
     }
   }else if(cmd==='branch'){
     if(has('-c','-C','--copy'))set({branch:'复制分支及配置，不切换',upstream:'复制原分支配置',risk:has('-C','-f','--force')?3:2})
-    else if(has('-vv','--list','-a','-r','--show-current','--merged','--no-merged','--contains')&&!has('-d','-D','--delete','-m','-M','-f')||!rest.length)impact.risk=1
-    else if(has('--set-upstream-to','--unset-upstream'))impact.upstream=has('--unset-upstream')?'取消跟踪':'设置为 '+(data.source||data.upstream||rest[1])
+    else if(has('-u','--set-upstream-to','--unset-upstream'))impact.upstream=has('--unset-upstream')?'取消跟踪':'设置为 '+(data.source||data.upstream||params.get('-u')||params.get('--set-upstream-to')||'未知')
     else if(has('-d','-D','--delete'))set({branch:'删除 '+last,upstream:'移除该分支跟踪设置',risk:has('-D','-f','--force')?3:2})
-    else if(has('-m','-M'))impact.branch='重命名为 '+last
+    else if(has('-m','-M','--move'))set({branch:'重命名为 '+last,risk:has('-M','-f','--force')?3:2})
+    else if(has('--list','-l','--show-current','--merged','--no-merged','--contains')||!operands.length&&flags.every(v=>['-a','-r','-v','--verbose','--all','--remotes','--format','--sort'].includes(v)))impact.risk=1
     else set({branch:'新建或更新分支',upstream:has('--no-track')?'不建立跟踪':'按 Git 配置决定'})
   }else if(cmd==='reset'){
     const paths=rest.includes('--')&&rest.indexOf('--')<rest.length-1||has('-p','--patch')
@@ -94,23 +131,30 @@ export function explain(args,action,data={},current=''){
   else if(['restore','rm','apply'].includes(cmd)){
     const staged=has('--staged','--cached','-S')
     if(staged||cmd==='rm'||has('--index'))impact.index=cmd==='rm'?'移出跟踪':'更新所选内容'
-    if(!staged||has('--worktree'))set({work:cmd==='rm'?'删除文件':'覆盖所选内容',risk:3})
+    if(!staged||has('--worktree','-W'))set({work:cmd==='rm'?'删除文件':'覆盖所选内容',risk:3})
   }else if(cmd==='stash'){
     if(['drop','clear'].includes(sub))set({risk:3,branch:'删除贮藏记录'})
     else if(!['list','show'].includes(sub)){writes();if(sub==='branch')impact.branch='创建并切换分支'}
   }else if(cmd==='clean')set({risk:3,work:'清除未跟踪内容'})
   else if(cmd==='worktree')set({work:'操作独立工作树',branch:has('-b')?'创建分支':'不变',risk:sub==='remove'?3:2})
   else if(cmd==='config')impact.upstream=data.tool==='route'?'修改默认推送远程':action==='manual'?'可能更新配置':'不变'
-  else if(cmd==='remote')set({branch:'修改远程配置与跟踪引用',upstream:'可能影响跟踪关系'})
+  else if(cmd==='remote'){
+    if(!operands.length||['get-url','show'].includes(operands[0]))impact.risk=1
+    else set({branch:'修改远程配置与跟踪引用',upstream:'可能影响跟踪关系'})
+  }
   else if(cmd==='submodule'||cmd==='clone')set({work:'写入其他目录',remote:'仅读取',upstream:cmd==='clone'?'新仓库跟踪默认分支':'不变'})
   else if(cmd==='lfs')set({work:'修改属性或钩子',remote:['push','lock','unlock'].includes(sub)?'可能修改':'不修改'})
   else if(cmd==='init')set({branch:'初始化 main',work:'初始化本地仓库'})
   else if(cmd==='mergetool')writes()
   else if(cmd==='update-ref'&&action==='removePoint')set({branch:'删除恢复引用',risk:3})
-  else if(cmd==='tag')impact.branch='更新标签'
+  else if(cmd==='tag'){
+    if(!operands.length||has('-l','--list','-v','--verify'))impact.risk=1
+    else impact.branch='更新标签'
+  }
   else if(cmd==='archive'||cmd==='format-patch')impact.work='写入导出文件'
   else if(action==='manual'&&!readonly.includes(cmd))set({branch:'未知',work:'未知',index:'未知',remote:'未知',upstream:'未知',risk:3})
   if(action==='manual'&&at>0&&args.includes('-c'))set({risk:3,remote:'取决于临时配置'})
+  if(cmd==='push'&&(has('--delete','-d')||operands.some(v=>v.startsWith(':')&&v.length>1)))impact.remote='删除远端引用：'+operands.join(' ')
   if(cmd==='push'&&has('--mirror'))impact.remote='镜像所有引用，可能上传本地恢复点或删除远端引用'
   if(cmd==='stash'&&sub==='push')impact.index=has('--keep-index','-k')?'保留暂存内容':'收起暂存内容'
   if(cmd==='stash'&&['apply','pop'].includes(sub))impact.index=has('--index')?'尝试恢复暂存状态':'可能产生冲突'

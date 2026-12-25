@@ -58,6 +58,7 @@ $notices = foreach ($dep in $deps) {
 }
 $notices | Set-Content -LiteralPath "$dest\THIRD-PARTY.txt" -Encoding UTF8
 if (!$SkipZip) {
+  Add-Type -AssemblyName System.IO.Compression
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $zip = "dist\GitLoom-$version-win-x64-portable.zip"
   $files = @('GitLoom.exe','README.md','README.en.md','SECURITY.md','LICENSE','LICENSE.lucide','LICENSE.xterm','LICENSE.addon-fit','THIRD-PARTY.txt')

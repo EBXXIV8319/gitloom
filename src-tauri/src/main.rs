@@ -153,11 +153,7 @@ impl Desktop {
             }
         };
         let diagnostic = if code != 0 && code != 130 && !done.manual {
-            let context = Request {
-                action: done.action.clone(),
-                ..Default::default()
-            };
-            error::response(done.failure(code), &context, &self.data)["diagnostic"].clone()
+            error::response(done.failure(code), &done.context, &self.data)["diagnostic"].clone()
         } else {
             Value::Null
         };
@@ -345,7 +341,7 @@ impl Desktop {
                     } else {
                         None
                     };
-                let commands = if let Some(p) = &patch {
+                let mut commands = if let Some(p) = &patch {
                     let mut commands = p.commands(q);
                     if q.action == "init" {
                         commands.insert(0, terminal::commands(q)?.remove(0));
@@ -360,7 +356,12 @@ impl Desktop {
                 } else {
                     terminal::commands(q)?
                 };
+                let mut stage = repo.stage_scope(q)?;
+                if let Some(scope) = &mut stage {
+                    scope.bind(&mut commands[0])?;
+                }
                 let plan = terminal::Plan {
+                    stage,
                     point: journal::point(&repo, q, &commands)?,
                     guard: repo.guard(q)?,
                     patch,

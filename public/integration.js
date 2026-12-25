@@ -102,7 +102,8 @@ export function createIntegration({collaboration,showGraph,api,context,dialog,es
     const repo=context()
     const choices=repo.refs.filter(r=>r.kind!=='tags'&&r.ref!=='refs/heads/'+repo.branch)
     if(!choices.length)throw Error('没有其他分支可比较。')
-    ref=choices.find(r=>r.ref===target?.ref)||choices[0]
+    ref=target?choices.find(r=>r.ref===target.ref&&r.id===target.id):choices[0]
+    if(!ref)throw Error('目标已改变，请重新预览。')
     limit=count
     const data=await api('comparison',{id:ref.id,head:repo.head,upstream:ref.ref,limit})
     const log=(title,rows,total)=>'<section><h3>'+title+'<small>'+total+'</small></h3><div>'+

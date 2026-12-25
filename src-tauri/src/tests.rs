@@ -1286,6 +1286,7 @@ fn prune_preview_and_fetch_summary() {
     let mut q = action(&r, "fetch", "");
     q.prune = true;
     let plan = terminal::Plan {
+        stage: None,
         point: None,
         guard: None,
         patch: None,
@@ -1451,19 +1452,60 @@ fn redacted_bounded_history() {
     let text="Authentication failed for https://name:SECRET@example.org/a?key=SECRET\nAuthorization: Bearer SECRET\ntoken=SECRET";
     error::response(
         error::Error::git("push", 128, text),
-        &Request::default(),
+        &Request {
+            cwd: base.path().join("private-folder"),
+            branch: "main".into(),
+            action: "push".into(),
+            remote: "origin".into(),
+            source: "refs/heads/topic".into(),
+            ..Default::default()
+        },
         base.path(),
     );
     let logs = error::list(base.path());
     assert_eq!(logs.len(), 50);
     assert_eq!(logs[0]["code"], 128);
+    assert_eq!(logs[0]["ref"], "refs/remotes/origin/topic");
+    assert_eq!(
+        logs[0]["repoKey"],
+        journal::path_key(&base.path().join("private-folder"))
+    );
+    assert_ne!(
+        logs[0]["repoKey"],
+        journal::path_key(&base.path().join("other"))
+    );
+    assert!(!logs[0].to_string().contains("private-folder"));
     assert!(!fs::read_to_string(path).unwrap().contains("SECRET"));
 }
+#[test]
+fn staging_scope_binds_content_and_paths() {
+    let (_base, r) = setup();
+    let dir = r.root.join("src [1]");
+    fs::create_dir(&dir).unwrap();
+    let file = dir.join("中文.txt");
+    fs::write(&file, "A").unwrap();
+    let q = action(&r, "stageGroup", "src [1]");
+    let batch = r.stage_scope(&q).unwrap().unwrap();
+    fs::write(r.root.join("outside"), "unrelated").unwrap();
+    batch.verify(&r, &q).unwrap();
+    fs::write(&file, "B").unwrap();
+    assert!(batch
+        .verify(&r, &q)
+        .unwrap_err()
+        .message
+        .contains("中文.txt"));
+    fs::rename(file, dir.join("new")).unwrap();
+    let err = batch.verify(&r, &q).unwrap_err();
+    assert!(err.message.contains("new") && err.message.contains("中文.txt"));
+    assert!(r.run(&["ls-files"]).unwrap().is_empty());
+}
+
 #[test]
 fn practice_reopens_existing_work_without_resetting_it() {
     let (base, r) = setup();
     let p = practice::open(base.path(), &r.exe).unwrap();
-    assert!(practice::verify(base.path(), &p).is_ok());
+    practice::verify(base.path(), &p).unwrap();
+    practice::verify(&r.root.join(".."), &p).unwrap();
     fs::write(p.root.join("README.md"), "custom content").unwrap();
     p.run(&["add", "README.md"]).unwrap();
     let state = p.index().unwrap();

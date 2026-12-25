@@ -2,6 +2,25 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {explain} from '../public/impact.js'
 
+test('read-only and dry runs do not claim writes',()=>{
+  for(const line of ['clean -n','clean -fdn','add -n -- f','commit --dry-run','branch -v','branch -avv','remote -v','tag --list','push --dry-run -u origin main']){
+    const {branch,work,index,upstream,risk}=explain(line.split(' '),'manual')
+    assert.deepEqual([branch,work,index,upstream,risk],['不变','不变','不变','不变',1],line)
+  }
+})
+
+test('options depend on command, value and path boundary',()=>{
+  const check=line=>explain(line.split(' '),'manual')
+  assert.equal(check('branch -M new').risk,3)
+  assert.match(check('branch -u origin/dev').upstream,/origin\/dev/)
+  assert.match(check('push --delete origin old').remote,/删除.*old/)
+  assert.equal(check('restore -SW -- f').index,'更新所选内容')
+  assert.equal(check('restore -SW -- f').risk,3)
+  assert.equal(check('commit -n -m --dry-run').branch,'新增提交')
+  assert.equal(check('clean -f -- -n').risk,3)
+  assert.equal(check('clean -e -n -f').risk,3)
+})
+
 test('switch identifies the start point, tracking policy and new branch',()=>{
   const result=explain(['switch','--no-track','-c','feature_a','origin/indoor_dev'],'manual',{},'main')
   assert.deepEqual(result.parts.map(pair=>pair[1]),['切换分支','不建立上游','创建分支','新分支名','起点'])

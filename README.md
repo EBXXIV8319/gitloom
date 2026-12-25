@@ -1,5 +1,7 @@
 # GitLoom
 
+源码 v1.5.1（内部候选）：暂存前后核对文件清单，改进命令解释与历史错误定位。下载链接指向最近一次正式发布，版本以 Release 标签为准。
+
 一款 Windows x64 免安装 Git 桌面工具。看图找提交，逐行核对改动，选好文件再提交。
 
 [下载 Windows x64 便携版](https://github.com/EBXXIV8319/gitloom/releases/latest) · [English](README.en.md) · [从源码构建](#从源码构建) · [安全说明](SECURITY.md)
@@ -8,7 +10,7 @@
 
 ## 开始使用
 
-GitLoom 1.5.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows ConPTY，请使用 Windows 10 1809 或更新版本的 x64 系统。将 `GitLoom.exe` 放到可写文件夹后双击即可运行。无需 Node.js、浏览器窗口或本地服务器。首次运行会在 EXE 旁创建 `Data`，其中包含 WebView2 配置、日志和练习仓库。缺少 WebView2 时按提示安装 [Microsoft Edge WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
+GitLoom 1.5.1 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows ConPTY，请使用 Windows 10 1809 或更新版本的 x64 系统。将 `GitLoom.exe` 放到可写文件夹后双击即可运行。无需 Node.js、浏览器窗口或本地服务器。首次运行会在 EXE 旁创建 `Data`，其中包含 WebView2 配置、日志和练习仓库。缺少 WebView2 时按提示安装 [Microsoft Edge WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 从 0.3.3 升级时，退出旧版，保留旧目录备份。将旧版 Data 中的 `git-path.txt`、`practice.json`、对应的 `practice-*` 目录和 `Logs` 一起迁移到新版 Data。旧版浏览器缓存无需迁移，主题和最近打开的路径需要重新设置。
 
@@ -158,8 +160,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --release --locked
 ```
 
 - 脚本使用 Cargo 直接编译，并用 .NET 压缩、系统的 `tar.exe` 核对内容。无需 npm、Tauri CLI 或额外的前端构建步骤。
-- `-SideBySide` 保留旧版，输出到 `dist\1.5.0\GitLoom\GitLoom.exe`；不带参数时输出到 `dist\GitLoom\GitLoom.exe`。构建前请退出目标目录中的程序。
-- 发布包为 `dist\GitLoom-1.5.0-win-x64-portable.zip`，另生成同名 `.sha256` 校验文件。用 `Get-FileHash -Algorithm SHA256` 核对 ZIP。仅含 EXE、说明、截图和许可文件，不包含 Data。传入 `-SkipZip` 可跳过压缩。
+- `-SideBySide` 保留旧版，输出到 `dist\1.5.1\GitLoom\GitLoom.exe`；不带参数时输出到 `dist\GitLoom\GitLoom.exe`。构建前请退出目标目录中的程序。
+- 发布包为 `dist\GitLoom-1.5.1-win-x64-portable.zip`，另生成同名 `.sha256` 校验文件。用 `Get-FileHash -Algorithm SHA256` 核对 ZIP。仅含 EXE、说明、截图和许可文件，不包含 Data。传入 `-SkipZip` 可跳过压缩。
 - 开发调试可执行 `cargo run --manifest-path src-tauri/Cargo.toml --locked`。测试使用临时仓库和本地裸仓库，不会对外推送。
 
 桌面入口和 IPC 位于 `src-tauri/src/main.rs`，仓库操作位于 `process.rs`、`repo.rs`，命令预览和伪终端在 `terminal.rs`，错误诊断在 `error.rs`。Tauri 将 `public/` 资源编入 EXE，其中 `guide.js` 和 `terminal.js` 分别负责 Git 功能说明和终端界面。运行时使用系统提供的 WebView2 和 Git，不内置这两个程序。

@@ -128,9 +128,12 @@ impl Repo {
 }
 
 pub fn key(repo: &Repo) -> String {
+    path_key(&repo.root)
+}
+pub fn path_key(path: &std::path::Path) -> String {
     format!(
         "{:x}",
-        Sha256::digest(repo.root.to_string_lossy().to_lowercase())
+        Sha256::digest(path.to_string_lossy().to_lowercase())
     )
 }
 pub fn list(data: &Path) -> Vec<Value> {

@@ -333,6 +333,31 @@ pub fn response(error: Error, q: &Request, data: &Path) -> Value {
     };
     let mut entry = json!({"id":now.timestamp_nanos_opt().unwrap_or_default().to_string(),"time":now.to_rfc3339(),
         "remedy":remedy,"operation":operation(op),"command":error.command,"code":error.code,"title":summary,"steps":[step1,step2],"detail":detail});
+    if !q.cwd.as_os_str().is_empty() {
+        entry["repoKey"] = json!(crate::journal::path_key(&q.cwd));
+        entry["branch"] = json!(q.branch);
+        let target = match q.action.as_str() {
+            "deleteBranch" => format!("refs/heads/{}", q.name),
+            "push" | "pull" if !q.remote.is_empty() => {
+                let name = q
+                    .source
+                    .strip_prefix("refs/heads/")
+                    .unwrap_or(if q.name.is_empty() {
+                        &q.branch
+                    } else {
+                        &q.name
+                    });
+                format!("refs/remotes/{}/{name}", q.remote)
+            }
+            _ => String::new(),
+        };
+        if !target.is_empty()
+            && crate::repo::valid_path(&target)
+            && redact(target.clone()) == target
+        {
+            entry["ref"] = json!(target);
+        }
+    }
     let mut records = list(data);
     records.truncate(49);
     records.insert(0, entry.clone());

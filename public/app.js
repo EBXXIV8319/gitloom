@@ -442,6 +442,11 @@ async function showLogs(entries,index=0) {
   renderLog(index)
   if(!diagnostic.open)diagnostic.showModal()
 }
+function logTarget(record){
+  if(!record.repoKey||record.repoKey!==repo?.repoKey)return false
+  if(record.remedy!=='compare')return true
+  return record.branch===repo.branch&&repo.refs.find(r=>r.ref===record.ref&&r.ref!=='refs/heads/'+repo.branch&&r.kind!=='tags')
+}
 function renderLog(index) {
   selectedLog=index
   let entries=records
@@ -463,7 +468,7 @@ function renderLog(index) {
       <p>${esc(meta)}</p>
       <pre class="log-excerpt">${esc(detail.slice(0,520))}${detail.length>520?'…':''}</pre>
       <h3>下一步</h3>
-      ${fix&&repo?button('remedy','arrow-right',fix,'primary',fix):''}
+      ${!fix?'':logTarget(record)?button('remedy','arrow-right',fix,'primary',fix):'<p>无法确认原仓库或分支。请打开原仓库，重新选择操作目标。</p>'}
       <ol>${steps.map(s=>'<li>'+esc(s)+'</li>').join('')}</ol>
       <details><summary>错误详情</summary><pre>${esc(detail)}</pre></details>
       <details><summary>分享前预览</summary><pre>${esc(report)}</pre></details>
@@ -668,9 +673,10 @@ async function act(action,el) {
       diagnostic.close()
       terminal.close()
       await refresh()
+      const target=logTarget(record)
+      if(!target)return toast('无法确认原仓库或分支。请打开原仓库，重新选择操作目标。')
       if(record.remedy==='compare'){
-        const ref=repo.refs.find(r=>r.ref===record.ref)
-        return integration.compare(ref)
+        return integration.compare(target)
       }
       if(record.remedy==='identity')return accounts.signatureForCommit()
       if(record.remedy==='transport')return accounts.show('transport')

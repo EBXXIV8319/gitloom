@@ -1,4 +1,12 @@
 {
+  "无法确认原仓库或分支。请打开原仓库，重新选择操作目标。": "Cannot verify the original repository or branch. Open the original repository and select a target again.",
+  "跳过提交检查钩子": "Skip commit checks",
+  "重命名，可覆盖同名分支": "Rename, possibly overwriting another branch",
+  "删除远端引用：": "Delete remote refs: ",
+  "暂存范围已变化，请刷新后重新预览。": "Staging scope changed. Refresh and preview again.",
+  "暂存清单已变化，请重新预览。": "File list changed. Preview again.",
+  "执行后文件状态与预览不符，请核对暂存区。": "Result differs from preview. Check the index.",
+  "所选路径无效或包含冲突。": "Invalid or conflicted path.",
   "测试远程": "Test remote",
   "当前仓库": "Repository",
   "全局": "Global",

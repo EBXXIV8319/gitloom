@@ -187,20 +187,30 @@ export function Navbar() {
 pub fn verify(data: &Path, repo: &Repo) -> Result<()> {
     let folder: String = serde_json::from_slice(&fs::read(data.join("practice.json"))?)
         .map_err(|_| "练习目录无效")?;
+    let data = dunce::canonicalize(data)?;
     let path = data.join(&folder);
     let remote = path.parent().ok_or("练习目录无效")?.join("origin.git");
     let git = path.join(".git");
     crate::repo::check(
         regex::Regex::new(r"^practice-[a-zA-Z0-9]+[\\/]aurora-web$")
             .unwrap()
-            .is_match(&folder)
-            && dunce::canonicalize(&path)? == path
-            && repo.root == path
-            && git.is_dir()
-            && dunce::canonicalize(&git)? == git
-            && dunce::canonicalize(&remote)? == remote
-            && repo.run(&["remote"])?.trim() == "origin",
+            .is_match(&folder),
         "练习目录无效",
+    )?;
+    for (item, reason) in [
+        (&path, "练习工作区路径无效"),
+        (&git, "练习 Git 目录无效"),
+        (&remote, "练习远端路径无效"),
+    ] {
+        crate::repo::check(item.is_dir() && dunce::canonicalize(item)? == *item, reason)?;
+    }
+    crate::repo::check(
+        dunce::canonicalize(&repo.root)? == path,
+        "练习仓库目标不匹配",
+    )?;
+    crate::repo::check(
+        repo.run(&["remote"])?.trim() == "origin",
+        "练习远端列表已改变",
     )?;
     for args in [
         vec!["remote", "get-url", "--all", "origin"],

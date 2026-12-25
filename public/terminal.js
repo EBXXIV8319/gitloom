@@ -135,13 +135,13 @@ export function createTerminal({api,ico,esc,context,complete,showLogs,viewCommit
       ['discard','discardLines','remove'].includes(data.tool)?'未提交的内容可能丢失。可先贮藏或另存副本。':
       data.tool==='reset'&&data.mode==='hard'?'将覆盖暂存区与工作区。可改用保留修改的重置。':''
     if(alternative)find('.pending-lines').insertAdjacentHTML('beforebegin','<p class="warning">'+alternative+'</p>')
-    if(action==='commit'||['stageGroup','unstageGroup'].includes(action)){
-      const items=ctx.files.filter(f=>action==='commit'?!f.conflict&&![' ','?'].includes(f.x):
-        (data.name==='.'||f.name.startsWith(data.name+'/'))&&(action==='stageGroup'?f.y!==' ':![' ','?'].includes(f.x)))
-      const names=items.slice(0,3).map(f=>f.name).join(', ')+(items.length>3?'…':'')
+    if(action==='commit'||plan.paths){
+      const items=plan.paths||ctx.files.filter(f=>!f.conflict&&![' ','?'].includes(f.x)).map(f=>f.name)
+      const names=items.slice(0,3).join(', ')+(items.length>3?'…':'')
       const summary=action==='commit'?'将提交已暂存内容到本机 '+(ctx.branch||'HEAD')+' · '+names+' · 另有 '+(ctx.files.length-items.length)+' 个文件不会提交。':
-        (action==='stageGroup'?'选入本次提交':'取消暂存，保留磁盘内容')+' · '+items.length+' · '+names
-      find('.pending-lines').insertAdjacentHTML('afterbegin','<div class="sync-preview">'+esc(summary)+'</div>')
+        (action.startsWith('stage')?'选入本次提交':'取消暂存，保留磁盘内容')+' · '+items.length+' · '+names
+      const full=items.length>3?'<details><summary>'+esc(summary)+'</summary><pre>'+esc(items.join('\n'))+'</pre></details>':esc(summary)
+      find('.pending-lines').insertAdjacentHTML('afterbegin','<div class="sync-preview">'+full+'</div>')
     }
     if(action==='connection'){
       const desc={clone:'克隆到 '+data.name,login:'使用 Git Credential Manager 授权',logout:'注销系统凭据中的 '+data.account,removeRemote:'移除本地远程配置与跟踪记录，不删除服务器仓库。'}
@@ -204,9 +204,6 @@ export function createTerminal({api,ico,esc,context,complete,showLogs,viewCommit
       if(result.code!==undefined){
         const ok=result.code===0
         diagnostic=result.diagnostic
-        if(diagnostic&&job.action==='deleteBranch')diagnostic={...diagnostic,remedy:'compare',ref:'refs/heads/'+job.data.name}
-        if(diagnostic&&['push','pull'].includes(job.action)&&job.data.remote)
-          diagnostic={...diagnostic,ref:'refs/remotes/'+job.data.remote+'/'+(job.data.source?.slice(11)||job.data.name)}
         if(!result.saved)outputError(Error('无法保存操作历史，请检查 Data/Logs 写入权限。'))
         term.options.disableStdin=true
         let verified=false

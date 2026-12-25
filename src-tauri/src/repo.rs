@@ -2,6 +2,85 @@ use crate::{error::Result, process::Repo, Request};
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, fs, io::Write};
+
+pub struct StageScope {
+    files: BTreeMap<String, (char, char, Vec<u8>)>,
+    list: Option<tempfile::NamedTempFile>,
+}
+
+impl StageScope {
+    pub fn names(&self) -> Vec<&str> {
+        self.files.keys().map(String::as_str).collect()
+    }
+
+    pub fn bind(&mut self, args: &mut Vec<String>) -> Result<()> {
+        args.truncate(args.iter().position(|x| x == "--").ok_or("暂存命令无效")?);
+        // Keep a single Git index transaction even above the Windows argv limit.
+        if self.files.keys().map(|p| p.len() + 4).sum::<usize>() > 24000 {
+            let mut list = tempfile::NamedTempFile::new()?;
+            for name in self.files.keys() {
+                list.write_all(name.as_bytes())?;
+                list.write_all(&[0])?;
+            }
+            list.flush()?;
+            args.push(format!("--pathspec-from-file={}", list.path().display()));
+            args.push("--pathspec-file-nul".into());
+            self.list = Some(list);
+        } else {
+            args.push("--".into());
+            args.extend(self.files.keys().cloned());
+        }
+        Ok(())
+    }
+
+    pub fn verify(&self, r: &Repo, q: &Request) -> Result<()> {
+        let now = r.stage_files(q)?;
+        if self.files != now {
+            let removed = self.files.keys().filter(|k| !now.contains_key(*k));
+            let added = now.keys().filter(|k| !self.files.contains_key(*k));
+            let edited = now
+                .keys()
+                .filter(|k| self.files.contains_key(*k) && self.files[*k] != now[*k]);
+            let sample = |items: Vec<&String>| {
+                items
+                    .into_iter()
+                    .take(5)
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            return Err(format!(
+                "暂存范围已变化，请刷新后重新预览。\n+ {}\n- {}\n~ {}",
+                sample(added.collect()),
+                sample(removed.collect()),
+                sample(edited.collect())
+            )
+            .as_str()
+            .into());
+        }
+        if let Some(list) = &self.list {
+            let expected = self
+                .files
+                .keys()
+                .flat_map(|k| k.bytes().chain([0]))
+                .collect::<Vec<_>>();
+            check(
+                fs::read(list.path())? == expected,
+                "暂存清单已变化，请重新预览。",
+            )?;
+        }
+        Ok(())
+    }
+
+    pub fn confirm(&self, r: &Repo, q: &Request) -> Result<()> {
+        let remaining = r.stage_files(q)?;
+        check(
+            remaining.is_empty(),
+            "执行后文件状态与预览不符，请核对暂存区。",
+        )
+    }
+}
 
 pub(crate) fn check(ok: bool, message: &str) -> Result<()> {
     if ok {
@@ -224,7 +303,7 @@ impl Repo {
                 .to_owned()
         };
         Ok(
-            json!({"cwd":self.root,"name":self.root.file_name().unwrap_or_default().to_string_lossy(),
+            json!({"cwd":self.root,"repoKey":crate::journal::key(self),"name":self.root.file_name().unwrap_or_default().to_string_lossy(),
             "revision":revision,"index":index,"files":files,"branch":branch,"tracking":tracking,"counts":counts,
             "user":config("user.name"),"email":config("user.email"),"refs":refs,"history":history,
             "head":head,"remotes":remotes,"stashes":stashes,"windows":true,"operation":self.operation()?}),
@@ -304,6 +383,62 @@ impl Repo {
 }
 
 impl Repo {
+    fn stage_files(&self, q: &Request) -> Result<BTreeMap<String, (char, char, Vec<u8>)>> {
+        let mut files = BTreeMap::new();
+        let group = q.action.ends_with("Group");
+        let prefix = format!("{}/", q.name);
+        for f in self.status()? {
+            let selected = if group {
+                q.name == "." || f.name.starts_with(&prefix)
+            } else {
+                f.name == q.name
+            };
+            if !selected
+                || (if q.action.starts_with("stage") {
+                    f.y == ' '
+                } else {
+                    matches!(f.x, ' ' | '?')
+                })
+            {
+                continue;
+            }
+            check(
+                valid_path(&f.name) && !f.conflict,
+                "所选路径无效或包含冲突。",
+            )?;
+            let p = self.root.join(&f.name);
+            let mut digest = Sha256::new();
+            match fs::symlink_metadata(&p) {
+                Ok(meta) if meta.is_symlink() => {
+                    digest.update(b"link");
+                    digest.update(fs::read_link(p)?.as_os_str().as_encoded_bytes());
+                }
+                Ok(meta) if meta.is_file() => {
+                    digest.update(b"file");
+                    std::io::copy(&mut fs::File::open(p)?, &mut digest)?;
+                }
+                Ok(_) => {
+                    digest.update(self.run(&["-C", &f.name, "rev-parse", "HEAD"])?);
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => digest.update(b"deleted"),
+                Err(e) => return Err(e.into()),
+            }
+            files.insert(f.name, (f.x, f.y, digest.finalize().to_vec()));
+        }
+        Ok(files)
+    }
+    pub fn stage_scope(&self, q: &Request) -> Result<Option<StageScope>> {
+        if !matches!(
+            q.action.as_str(),
+            "stage" | "unstage" | "stageGroup" | "unstageGroup"
+        ) {
+            return Ok(None);
+        }
+        self.validate(q)?;
+        let files = self.stage_files(q)?;
+        check(!files.is_empty(), "文件状态已变化，请刷新后重试。")?;
+        Ok(Some(StageScope { files, list: None }))
+    }
     fn check_stage(&self, q: &Request) -> Result<()> {
         let group = q.action.ends_with("Group");
         let add = q.action.starts_with("stage");
