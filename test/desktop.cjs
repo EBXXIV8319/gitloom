@@ -1,14 +1,14 @@
 // Optional Windows smoke test. Close other GitLoom instances before running.
 const { chromium } = require(process.env.GITLOOM_PLAYWRIGHT || 'playwright-core')
 const { spawn, execFileSync } = require('node:child_process')
-const { copyFileSync, mkdtempSync, readFileSync, writeFileSync } = require('node:fs')
+const { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } = require('node:fs')
 const { join } = require('node:path')
 const { tmpdir } = require('node:os')
 const { setTimeout: delay } = require('node:timers/promises')
 const assert = require('node:assert/strict')
 
 async function test(executable) {
-  const base = mkdtempSync(join(tmpdir(), 'gitloom-smoke-'))
+  const base = mkdtempSync(join(process.env.RUNNER_TEMP || tmpdir(), 'gitloom-smoke-'))
   const exe = join(base, 'GitLoom.exe')
   copyFileSync(executable, exe)
   const port = 20000 + Math.floor(Math.random() * 20000)
@@ -34,8 +34,18 @@ async function test(executable) {
       assert.equal(child.exitCode, null, 'GitLoom exited. Close other instances first.')
       if (await fetch(url + '/json/version', {signal:AbortSignal.timeout(1500)}).then(r => r.ok, () => false)) break
       if (Date.now() >= deadline) {
-        const profile = require('node:fs').existsSync(join(base, 'Data', 'WebView2'))
-        throw Error('WebView2 did not start within 60s. Profile created: ' + profile)
+        const profile = join(base, 'Data', 'WebView2')
+        if (process.env.GITHUB_ACTIONS) {
+          if(existsSync(profile))console.error('WebView profile entries:', readdirSync(profile))
+          execFileSync('powershell.exe',['-NoProfile','-Command',
+            'Add-Type -AssemblyName UIAutomationClient; '+
+            '$p=Get-Process -Id '+child.pid+'; $p | Select-Object MainWindowTitle,Responding,SessionId | Format-List; '+
+            'if($p.MainWindowHandle){$w=[System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle); '+
+            '$w.FindAll([System.Windows.Automation.TreeScope]::Children,[System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }}; '+
+            'Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object | Select-Object Count | Format-List'
+          ],{stdio:'inherit',windowsHide:true})
+        }
+        throw Error('WebView2 did not start within 60s. Profile created: ' + existsSync(profile))
       }
       await delay(150)
     }
@@ -83,7 +93,7 @@ async function test(executable) {
     await contrast()
     await page.mouse.up()
     await page.waitForSelector('.welcome')
-    assert.equal(require('node:fs').existsSync(join(base,'Data/practice.json')),false)
+    assert.equal(existsSync(join(base,'Data/practice.json')),false)
     await page.click('.welcome [data-act=demo]')
     const click = action => page.click('[data-act=' + action + ']')
     await page.waitForSelector('.row')

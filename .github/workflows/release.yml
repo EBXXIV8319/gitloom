@@ -21,6 +21,45 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Test locked sources
+        shell: pwsh
+        run: |
+          rustup show
+          git --version
+          node --test test/impact.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --manifest-path src-tauri/Cargo.toml --release --locked
+      - name: Package and verify
+        shell: pwsh
+        run: |
+          .\build.ps1 -SideBySide
+          $zip = Get-Item dist/*.zip
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $zip.Name -cne "GitLoom-$($env:GITHUB_REF_NAME.Substring(1))-win-x64-portable.zip") { throw 'Tag must match Cargo version' }
+          if ((Get-FileHash $zip).Hash -ne (Get-Content "$($zip.FullName).sha256").Split(' ')[0]) { throw 'Checksum mismatch' }
+          foreach ($file in Get-ChildItem public/en/*.js) {
+            node --check $file
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }
+          git diff --exit-code
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          if-no-files-found: error
+          path: |
+            dist/*.zip
+            dist/*.zip.sha256
+
+  desktop:
+    needs: build
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - name: Ensure WebView2 is available for desktop tests
         shell: pwsh
         run: |
@@ -44,45 +83,25 @@ jobs:
             if (!$runtime) { throw "WebView2 setup failed with exit code $($installer.ExitCode)" }
           }
           Write-Host "WebView2 $runtime"
-      - name: Test locked sources
-        shell: pwsh
-        run: |
-          rustup show
-          git --version
-          node --test test/impact.mjs
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo test --manifest-path src-tauri/Cargo.toml --release --locked
-      - name: Package and verify
-        shell: pwsh
-        run: |
-          .\build.ps1 -SideBySide
-          $zip = Get-Item dist/*.zip
-          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $zip.Name -cne "GitLoom-$($env:GITHUB_REF_NAME.Substring(1))-win-x64-portable.zip") { throw 'Tag must match Cargo version' }
-          if ((Get-FileHash $zip).Hash -ne (Get-Content "$($zip.FullName).sha256").Split(' ')[0]) { throw 'Checksum mismatch' }
-          foreach ($file in Get-ChildItem public/en/*.js) {
-            node --check $file
-            if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          }
-          git diff --exit-code
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+          path: dist
       - name: Smoke test packaged desktop
         shell: pwsh
         run: |
           npm install --ignore-scripts --no-audit --no-fund --prefix "$env:RUNNER_TEMP/desktop-test" playwright-core@1.56.1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $env:GITLOOM_PLAYWRIGHT = "$env:RUNNER_TEMP/desktop-test/node_modules/playwright-core"
-          $exe = Get-Item dist/*/GitLoom/GitLoom.exe
+          $zip = Get-Item dist/*.zip
+          if ((Get-FileHash $zip).Hash -ne (Get-Content "$($zip.FullName).sha256").Split(' ')[0]) { throw 'Downloaded checksum mismatch' }
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath dist/portable
+          $exe = Get-Item dist/portable/GitLoom/GitLoom.exe
           node test/desktop.cjs $exe.FullName
-      - uses: actions/upload-artifact@v4
-        with:
-          name: windows-x64
-          if-no-files-found: error
-          path: |
-            dist/*.zip
-            dist/*.zip.sha256
 
   draft:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: desktop
     permissions:
       contents: write
     runs-on: windows-latest
