@@ -170,17 +170,18 @@ export function explain(args,action,data={},current=''){
   return impact
 }
 
-export function impactHTML(plan,action,data,ctx,esc){
+export function impactHTML(plan,action,data,ctx,esc,help=''){
   const changes=plan.args.map(args=>explain(args,action,data,ctx.branch))
   const risk=Math.max(...changes.map(c=>c.risk))
   const fields={branch:'分支',work:'工作区',index:'暂存区',remote:'远端',upstream:'上游'}
   const summary=Object.entries(fields).map(([key,label])=>{
     const unique=[...new Set(changes.map(c=>c[key]))]
     const changed=unique.filter(v=>v!=='不变'&&v!=='不修改')
-    return '<div><dt>'+label+'</dt><dd>'+esc((changed.length?changed:unique).join('；'))+'</dd></div>'
+    return changed.length?'<div><dt>'+label+'</dt><dd>'+esc(changed.join('；'))+'</dd></div>':''
   }).join('')
   return '<section class="impact"><div class="impact-title"><strong>操作影响</strong><b class="level-'+risk+'">'+['','低','中','高'][risk]+'风险</b></div>'+
-    '<dl>'+summary+'</dl><div class="meaning">'+changes.map(c=>'<div>'+c.parts.map(([arg,label])=>'<span><code>'+esc(arg)+'</code>'+esc(label)+'</span>').join('')+'</div>').join('')+'</div>'+
+    '<dl>'+(summary||'<div>不修改仓库内容</div>')+'</dl><details class="meaning" '+(localStorage.commandHelp==='open'?'open':'')+'><summary>命令与参数说明</summary>'+
+    (help?'<div>'+esc(help)+'</div>':'')+changes.map(c=>'<div>'+c.parts.map(([arg,label])=>'<span><code>'+esc(arg)+'</code>'+esc(label)+'</span>').join('')+'</div>').join('')+'</details>'+
     (plan.point?'<label class="point-toggle"><input id="makePoint" type="checkbox" checked>执行前创建本地恢复点 · '+esc(plan.point.id.slice(0,10))+'</label>':'')+
     (risk===3||plan.point?'<p>恢复点只保留提交，不能找回未提交或未跟踪的文件，也不会撤销服务器上的修改。</p>':'')+'</section>'
 }

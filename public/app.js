@@ -36,7 +36,7 @@ function starred(){
     groups.map(group=>'<h3>'+esc(group)+'</h3>'+saved.map((v,i)=>v.group!==group?'':'<button type="button" class="option" data-act="starred" data-i="'+i+'">'+ico('folder-git-2')+'<span>'+esc(v.dir)+'</span></button>').join('')).join('')
 }
 const branchName = () => repo.branch || repo.head.slice(0,7) || '未创建分支'
-const entries = () => state.view==='stash' ? repo.stashes : repo.history
+const entries = () => state.view==='stash' ? repo.stashes : state.search?.rows||repo.history
 const entryKey = c => c.slot===undefined?c.id:c.slot+':'+c.id
 const selected = () => entries().find(c=>entryKey(c)===state.selected)
 const conflicts = () => repo.files.filter(f=>f.conflict)
@@ -145,6 +145,7 @@ function toolbar() {
     <i></i>${button('refresh','refresh-cw','刷新仓库')}${button('theme',theme==='dark'?'sun':'moon','切换主题')}`
 }
 function render() {
+  branches.hide()
   const scroll=$('nav')?.scrollTop || 0
   document.title=repo.name+' · GitLoom'
   app.innerHTML=`<aside>${sidebar()}</aside><div class="shade" data-act="sidebar"></div>
@@ -172,9 +173,38 @@ function history() {
   <div id="rows"></div></div><div id="details"></div>`
   drawRows()
 }
+async function searchHistory(){
+  const viewport=$('#rows')
+  const job=state.search||{rows:[],offset:0,selected:state.selected,top:viewport.scrollTop}
+  state.search=job
+  job.pending=true
+  drawRows()
+  try{
+    const limit=job.rows.length+100
+    do{
+      const page=await api('searchHistory',{text:state.query,filter:state.filter,offset:job.offset})
+      if(state.search!==job)return
+      job.rows.push(...page.rows)
+      job.offset=page.next
+      job.more=page.more
+    }while(job.more&&job.rows.length<limit)
+    job.pending=false
+    drawRows()
+  }catch(e){
+    if(state.search===job){leaveSearch();showError(e)}
+  }
+}
+function leaveSearch(){
+  const job=state.search
+  state.search=null
+  if(job)state.selected=job.selected
+  drawRows()
+  if(job)$('#rows').scrollTop=job.top
+}
 function drawRows() {
   const q=state.query.toLowerCase(), stash=state.view==='stash'
-  const rows=entries().filter(c=>[c.title,c.author,c.id,stash?'stash@{'+c.slot+'}':''].join(' ').toLowerCase().includes(q))
+  const search=state.search
+  const rows=search?search.rows:entries().filter(c=>[c.title,c.author,c.id,stash?'stash@{'+c.slot+'}':''].join(' ').toLowerCase().includes(q))
   const {chart,width}=graph(stash?[]:repo.history)
   $('#rows').style.setProperty('--lanes', (q||stash?52:width)+'px')
   if(!rows.some(c=>entryKey(c)===state.selected)) state.selected=rows.length?entryKey(rows[0]):''
@@ -202,13 +232,16 @@ function drawRows() {
     <span class="author">${c.author?avatar(c.author):''}<span>${esc(c.author || '本地')}</span></span>
     <time title="${new Date(c.time*1000).toLocaleString()}">${age(c.time)}</time><code>${c.id.slice(0,7)}</code></button>`
   }
-  const tail=(!rows.length?empty(q?'没有匹配的记录':stash?'暂无贮藏':'暂无提交'):'')+
-  (!stash&&repo.history.length===state.limit&&state.limit<3000?button('more','chevron-down','加载更多','more','加载更多'):'')
+  const searchBar=stash||!q.trim()?'':'<div class="search-scope">'+(search?
+    (search.pending?'搜索中…':(state.filter?'当前分支':'全部历史')+' · '+rows.length)+button('leaveSearch','x',search.pending?'取消':'返回', '',search.pending?'取消':'返回'):
+    '已加载 · '+repo.history.length+button('searchHistory','search','搜索完整历史','','搜索完整历史'))+'</div>'
+  const tail=(!rows.length&&!search?.pending?empty(q?(stash?'没有匹配的记录':search?(state.filter?'此分支无匹配':'全部历史无匹配'):'已加载范围内无匹配'):stash?'暂无贮藏':'暂无提交'):'')+
+  (!stash&&(search?search.more&&!search.pending:repo.history.length===state.limit&&state.limit<3000)?button(search?'searchHistory':'more','chevron-down','加载更多','more','加载更多'):'')
   const paint=()=>{
     const first=Math.min(Math.max(0,rows.length-1),Math.max(0,Math.floor(viewport.scrollTop/42)-8))
     const last=Math.min(rows.length,first+Math.ceil(viewport.clientHeight/42)+17)
     const space=n=>'<div aria-hidden="true" style="height:'+n*42+'px"></div>'
-    viewport.innerHTML=header+space(first)+rows.slice(first,last).map(renderRow).join('')+space(rows.length-last)+tail
+    viewport.innerHTML=searchBar+header+space(first)+rows.slice(first,last).map(renderRow).join('')+space(rows.length-last)+tail
   }
   let scheduled=false
   viewport.onscroll=()=>{
@@ -493,6 +526,7 @@ function showError(e) {
   } else dialog('未能完成操作',`<p>${esc(reason)}</p>`)
 }
 function reset() {
+  state.search=null
   state.comparison=null
   ++seq
   Object.assign(state,{selected:'',file:'',filter:'',query:'',limit:150,expanded:false})
@@ -532,6 +566,7 @@ async function refresh(automatic=false) {
       return
     }
   }
+  if(next.revision!==repo.revision)state.search=null
   repo=next
   render()
   if($('#rows'))$('#rows').scrollTop=top
@@ -648,6 +683,8 @@ async function enterGit() {
 }
 
 async function act(action,el) {
+  if(action==='searchHistory'){void searchHistory();return}
+  if(action==='leaveSearch')return leaveSearch()
   if(action==='jr-reflog')return actions.run('log',el)
   if(action.startsWith('jr-'))return journal.run(action.slice(3),el)
   if(action==='co-login')return accounts.show('github')
@@ -665,7 +702,7 @@ async function act(action,el) {
   const val=key=>$('#'+key).value.trim()
   switch(action) {
     case 'terminal':return terminal.manual()
-    case 'reference':return showReference({dialog,esc,ico})
+    case 'reference':return showReference({dialog,esc,ico,manual:text=>{modal.close();run(()=>terminal.manual(text))}})
     case 'logs':return journal.show()
     case 'logItem':return renderLog(index)
     case 'remedy':{
@@ -964,7 +1001,7 @@ document.addEventListener('click',e=>{
 })
 modal.addEventListener('submit',e=>{e.preventDefault();modal.querySelector('.primary')?.click()})
 document.addEventListener('input',e=>{
-  if(e.target.id==='query'){state.query=e.target.value;drawRows()}
+  if(e.target.id==='query'){state.search=null;state.query=e.target.value;$('#rows').scrollTop=0;drawRows()}
   if(e.target.id==='draft')draft=e.target.value
 })
 document.addEventListener('change',e=>{

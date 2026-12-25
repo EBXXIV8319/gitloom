@@ -1,4 +1,8 @@
 export const topics={
+  copyBranch:{title:'复制还是切换',command:'git branch -c backup',text:'复制当前分支及配置，仍留在原分支。要开始在新分支工作，请用 git switch -c topic。'},
+  noTrack:{title:'只借用起点',command:'git switch --no-track -c topic origin/main',text:'从远程跟踪记录创建并切换分支，不设置上游。首次推送时请明确目标，需要持续同步时再设置上游。'},
+  prune:{title:'清理失效引用',command:'git fetch --prune origin',text:'远程分支已删除时，清理本地对应的远程跟踪记录。不会删除本地开发分支。自定义抓取规则可能同时清理标签。'},
+  applyStash:{title:'保留贮藏副本',command:'git stash apply',text:'恢复改动但保留贮藏，适合先检查结果。git stash pop 在应用成功后移除副本，冲突时仍会保留。'},
   stage:{title:'暂存',command:'git add',text:'把选中的改动放进下一次提交。比如同时改了文档和代码，只想先提交文档，就只暂存文档。之后再编辑的内容不会自动选入。'},
   unstage:{title:'取消暂存',command:'git restore --staged',text:'选错文件或想拆成多次提交时，把相应改动从本次提交移出。磁盘上的编辑仍然保留。'},
   commit:{title:'提交',command:'git commit',text:'给暂存区的内容创建一条本地历史记录。适合保存一个能独立描述的修改，例如修复一个错误。提交不会自动上传，其他人还看不到。'},
@@ -26,7 +30,7 @@ export const topics={
   pushTag:{title:'推送标签',command:'git push',text:'把这个标签和它指向的提交发送到所选远程，其他协作者也可以获取。推送标签不会创建发布说明。'}
 }
 
-export function showReference({dialog,esc,ico}){
+export function showReference({dialog,esc,ico,manual}){
   dialog('Git 说明','<div id="reference"><label class="search">'+ico('search')+
     '<input type="search" id="reference-query" placeholder="搜索功能、场景或命令"></label><div id="reference-list"></div></div>')
   const search=document.getElementById('reference-query')
@@ -35,10 +39,14 @@ export function showReference({dialog,esc,ico}){
     const q=search.value.trim().toLowerCase()
     const results=Object.values(topics).filter(t=>[t.title,t.command,t.text].join(' ').toLowerCase().includes(q))
     list.innerHTML=results.map(({title,command,text})=>'<details'+(results.length===1?' open':'')+'><summary>'+esc(title)+
-      '<code>'+esc(command)+'</code></summary><p>'+esc(text)+'</p></details>').join('')||'<p>没有匹配的记录</p>'
+      '<code>'+esc(command)+'</code></summary><p>'+esc(text)+'</p><button type="button" data-example="'+esc(command)+'">'+ico('terminal')+'在终端编辑</button></details>').join('')||'<p>没有匹配的记录</p>'
     list.scrollTop=0
   }
   search.oninput=filter
+  list.onclick=e=>{
+    const example=e.target.closest('[data-example]')
+    if(example)manual(example.dataset.example)
+  }
   filter()
   search.focus()
 }

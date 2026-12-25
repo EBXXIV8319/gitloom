@@ -116,6 +116,9 @@ article { display:grid; min-height:0; min-width:0; grid-template-rows:minmax(0,1
 .filter select { padding:0 34px; height:100%; appearance:none; text-overflow:ellipsis }
 option { background:var(--surface) }
 #rows { min-width:0; overflow:auto; border-top:1px solid var(--line) }
+.search-scope { position:sticky; top:0; z-index:3; display:flex; align-items:center; gap:12px; padding:3px 14px; color:var(--muted); font-size:13px; background:var(--rail) }
+.search-scope + .th { position:static }
+.search-scope button { color:var(--accent) }
 .tr { display:grid; grid-template-columns:var(--lanes) minmax(0,1fr) 15% 12% 10%; align-items:center; padding:0; text-align:left; gap:0; width:100%; border-radius:0; color:var(--text) }
 .th { background:var(--sub); border-bottom:1px solid var(--line); position:sticky; top:0; height:36px; color:var(--muted); font-size:12.5px; z-index:1 }
 .th span:first-child { padding-left:20px }

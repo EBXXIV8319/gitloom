@@ -1,8 +1,8 @@
 # GitLoom
 
-源码 v1.5.1（内部候选）：暂存前后核对文件清单，改进命令解释与历史错误定位。下载链接指向最近一次正式发布，版本以 Release 标签为准。
+源码 v1.6.0（内部候选）：支持完整历史查询、按需展开命令说明和同步提交预览。下载链接指向最近一次正式发布，版本以 Release 标签为准。
 
-一款 Windows x64 免安装 Git 桌面工具。看图找提交，逐行核对改动，选好文件再提交。
+GitLoom 是便携的 Windows Git 客户端。执行前，先看清命令会改哪些文件、分支和远端。
 
 [下载 Windows x64 便携版](https://github.com/EBXXIV8319/gitloom/releases/latest) · [English](README.en.md) · [从源码构建](#从源码构建) · [安全说明](SECURITY.md)
 
@@ -10,7 +10,7 @@
 
 ## 开始使用
 
-GitLoom 1.5.1 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows ConPTY，请使用 Windows 10 1809 或更新版本的 x64 系统。将 `GitLoom.exe` 放到可写文件夹后双击即可运行。无需 Node.js、浏览器窗口或本地服务器。首次运行会在 EXE 旁创建 `Data`，其中包含 WebView2 配置、日志和练习仓库。缺少 WebView2 时按提示安装 [Microsoft Edge WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
+GitLoom 1.6.0 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows ConPTY，请使用 Windows 10 1809 或更新版本的 x64 系统。将 `GitLoom.exe` 放到可写文件夹后双击即可运行。无需 Node.js、浏览器窗口或本地服务器。首次运行会在 EXE 旁创建 `Data`，其中包含 WebView2 配置、日志和练习仓库。缺少 WebView2 时按提示安装 [Microsoft Edge WebView2 Evergreen 运行时](https://developer.microsoft.com/microsoft-edge/webview2/)。
 
 从 0.3.3 升级时，退出旧版，保留旧目录备份。将旧版 Data 中的 `git-path.txt`、`practice.json`、对应的 `practice-*` 目录和 `Logs` 一起迁移到新版 Data。旧版浏览器缓存无需迁移，主题和最近打开的路径需要重新设置。
 
@@ -19,9 +19,11 @@ GitLoom 1.5.1 使用 Tauri 2、Rust 和系统 WebView2。终端使用 Windows Co
 1. 首次启动选择简体中文或 English，检测 Git 后选择「打开已有仓库」或「进入练习仓库」。只有主动进入练习才创建 aurora-web，其 origin 也是本地仓库。练习仓库可自由操作，修改会保留。顶部「Git 说明」支持按功能名、命令和使用场景查找，例如搜索「压缩合并」或 `git merge --squash`。查看说明不会执行命令。
 2. 点击顶部仓库名，浏览文件夹或输入项目绝对路径。新项目可选择「将该路径初始化为Git仓库」。
 3. 在「工作区」点击文件查看改动。文件或文件夹右侧的加号用于暂存，减号取消暂存。分组标题旁可全部暂存或全部取消暂存。文件夹操作包括子目录，暂存范围包括新增、修改和删除，不会强制添加忽略文件。填写说明，核对文件，再确认提交。首次提交可在「设置 → 署名」配置姓名和邮箱。
-4. 从「提交历史」选择记录，可查看文件差异、切换并排视图或复制哈希。搜索只匹配已加载的提交，初始 150 条，可逐步加载至 3000 条。
+4. 从「提交历史」选择记录，可查看文件差异、切换并排视图或复制哈希。输入关键词先筛选已加载记录。选择「搜索完整历史」按作者、哈希和提交说明（包括正文）分页搜索，可取消或返回。选择分支后只查该引用可达的历史；否则覆盖 HEAD、本地分支、远程跟踪分支与标签，不含已失去引用的提交。
 5. 本地分支旁的加号用于新建分支。切换分支前需提交或贮藏未完成的改动。在贮藏区选中记录或右键打开操作菜单。编辑器修改文件后点击右上角刷新。
 6. 在「本地分支」点击非当前分支，选择「删除本地分支」。默认使用普通删除。确需跳过合并检查时，选择「强制删除」，核对未合入的提交数并输入 7 位哈希。删除不会影响远程分支，但没有其他引用的提交可能丢失。
+
+同步时按所选目标比较本地跟踪记录，预览最多列出 100 条提交。最近抓取时间来自本仓库 FETCH_HEAD，不保证每个远端都是最新状态。首次推送或记录缺失时请先核对目标。Git 说明里的示例可送入终端编辑，仍需预览并确认执行。
 
 ### 账号与认证
 
@@ -160,8 +162,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --release --locked
 ```
 
 - 脚本使用 Cargo 直接编译，并用 .NET 压缩、系统的 `tar.exe` 核对内容。无需 npm、Tauri CLI 或额外的前端构建步骤。
-- `-SideBySide` 保留旧版，输出到 `dist\1.5.1\GitLoom\GitLoom.exe`；不带参数时输出到 `dist\GitLoom\GitLoom.exe`。构建前请退出目标目录中的程序。
-- 发布包为 `dist\GitLoom-1.5.1-win-x64-portable.zip`，另生成同名 `.sha256` 校验文件。用 `Get-FileHash -Algorithm SHA256` 核对 ZIP。仅含 EXE、说明、截图和许可文件，不包含 Data。传入 `-SkipZip` 可跳过压缩。
+- `-SideBySide` 保留旧版，输出到 `dist\1.6.0\GitLoom\GitLoom.exe`；不带参数时输出到 `dist\GitLoom\GitLoom.exe`。构建前请退出目标目录中的程序。
+- 发布包为 `dist\GitLoom-1.6.0-win-x64-portable.zip`，另生成同名 `.sha256` 校验文件。用 `Get-FileHash -Algorithm SHA256` 核对 ZIP。仅含 EXE、说明、截图和许可文件，不包含 Data。传入 `-SkipZip` 可跳过压缩。
 - 开发调试可执行 `cargo run --manifest-path src-tauri/Cargo.toml --locked`。测试使用临时仓库和本地裸仓库，不会对外推送。
 
 桌面入口和 IPC 位于 `src-tauri/src/main.rs`，仓库操作位于 `process.rs`、`repo.rs`，命令预览和伪终端在 `terminal.rs`，错误诊断在 `error.rs`。Tauri 将 `public/` 资源编入 EXE，其中 `guide.js` 和 `terminal.js` 分别负责 Git 功能说明和终端界面。运行时使用系统提供的 WebView2 和 Git，不内置这两个程序。

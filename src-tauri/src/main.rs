@@ -52,6 +52,7 @@ struct Request {
     tracked_only: bool,
     filter: String,
     limit: Option<u32>,
+    offset: u32,
     message: String,
     email: String,
     remote: String,
@@ -361,6 +362,7 @@ impl Desktop {
                     scope.bind(&mut commands[0])?;
                 }
                 let plan = terminal::Plan {
+                    sync: repo.sync_preview(q)?,
                     stage,
                     point: journal::point(&repo, q, &commands)?,
                     guard: repo.guard(q)?,
@@ -422,6 +424,7 @@ impl Desktop {
             }
             "state" => repo.snapshot(q),
             "syncInfo" => repo.sync_info(q),
+            "searchHistory" => repo.search_history(q),
             "inspect" => repo.inspect(q),
             "editConflict" => repo.edit_conflict(q),
             "inspectConflict" => repo.inspect_conflict(q),

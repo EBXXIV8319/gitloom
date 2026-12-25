@@ -31,6 +31,9 @@ header [data-act=terminal] { color:var(--accent) }
 .impact dt,.meaning,.jr-event time { color:var(--muted) }
 .impact dd { margin:2px 0; overflow-wrap:anywhere; font-weight:500 }
 .meaning { border-top:1px solid var(--line); padding-top:8px }
+.meaning summary,.sync-preview summary { cursor:pointer }
+.meaning[open]>div { margin-top:7px }
+.sync-preview pre { max-height:160px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere }
 .meaning>div { gap:5px 16px }
 .meaning span { overflow-wrap:anywhere }
 .meaning code { color:var(--ink); margin-right:6px; background:var(--rail); padding:2px 4px }

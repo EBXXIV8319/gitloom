@@ -43,6 +43,12 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu,ap
     const stash=row.hasAttribute('data-slot')
     const branch=row.matches('.ref')&&context().refs[row.dataset.i].kind!=='tags'
     menu.innerHTML=stash?stashMenu(row):(branch?branchMenu(row):'')+actions.menu(row)
+    const danger=[...menu.querySelectorAll('button.danger')]
+    if(!branch&&danger.length){
+      danger.forEach(b=>b.remove())
+      if(!menu.lastElementChild?.matches('hr'))menu.insertAdjacentHTML('beforeend','<hr>')
+      menu.append(...danger)
+    }
     if(branch){
       const groups=['切换与创建','比较与同步','管理与删除']
       const items=Array.from(menu.querySelectorAll('button'))
@@ -67,7 +73,15 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu,ap
     menu.hidden=false
     menu.style.left=Math.max(6,Math.min(x,innerWidth-menu.offsetWidth-6))+'px'
     menu.style.top=Math.max(6,Math.min(y,innerHeight-menu.offsetHeight-6))+'px'
-    if(keyboard)menu.querySelector('button').focus()
+    if(keyboard)menu.querySelector('button:enabled')?.focus()
+    for(const b of menu.querySelectorAll('button:disabled')){
+      if(b.title&&b.title!==b.textContent.trim()){
+        const reason=document.createElement('small')
+        reason.className='menu-sub'
+        reason.textContent=b.title
+        b.after(reason)
+      }
+    }
   }
   const selector='aside .ref,.row[data-id],.file,#diff:not(.paged) [data-line]'
   document.addEventListener('contextmenu',e=>{
@@ -83,10 +97,11 @@ export function createBranches({context,button,ico,esc,dialog,field,stashMenu,ap
       const rect=row.getBoundingClientRect()
       show(row,rect.right,rect.top,true)
     }else if(!menu.hidden){
-      if(e.key==='Escape'||e.key==='Tab'){hide();anchor.focus();return}
+      if(e.key==='Escape'||e.key==='Tab'){hide();if(anchor.isConnected)(anchor.matches('button')?anchor:anchor.querySelector('button:enabled'))?.focus();return}
       if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return
       e.preventDefault()
       const items=[...menu.querySelectorAll('button:enabled')]
+      if(!items.length)return
       const at=items.indexOf(document.activeElement)
       const next=e.key==='Home'?0:e.key==='End'?items.length-1:e.key==='ArrowDown'?at+1:at<=0?items.length-1:at-1
       items[next%items.length].focus()

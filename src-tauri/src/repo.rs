@@ -105,6 +105,44 @@ struct File {
 }
 
 impl Repo {
+    // Each IPC call scans one bounded page. Closing or changing the search stops further reads.
+    pub fn search_history(&self, q: &Request) -> Result<Value> {
+        let needle = q.text.trim().to_lowercase();
+        check(
+            !needle.is_empty() && needle.len() <= 4096,
+            "请输入搜索内容。",
+        )?;
+        let skip = format!("--skip={}", q.offset);
+        let mut args = vec![
+            "log",
+            "--date-order",
+            "--no-show-signature",
+            "-z",
+            "-n",
+            "501",
+            &skip,
+            "--format=%H%x00%P%x00%ct%x00%an%x00%s%x00%B",
+        ];
+        if q.filter.is_empty() {
+            if !self.head()?.1.is_empty() {
+                args.push("HEAD");
+            }
+            args.extend(["--branches", "--tags", "--remotes"]);
+        } else {
+            check(q.filter.starts_with("refs/"), "分支无效")?;
+            self.run(&["check-ref-format", &q.filter])?;
+            self.run(&["show-ref", "--verify", "--quiet", &q.filter])?;
+            args.push(&q.filter);
+        }
+        args.push("--");
+        let raw = self.run(&args)?;
+        let fields: Vec<_> = raw.split_terminator('\0').collect();
+        let rows=fields.chunks_exact(6).take(500).filter_map(|f|{
+            if ![f[0],f[3],f[5]].iter().any(|v|v.to_lowercase().contains(&needle)){return None}
+            Some(json!({"id":f[0],"parents":f[1].split_whitespace().collect::<Vec<_>>(),"time":f[2].parse::<i64>().ok()?,"author":f[3],"title":f[4]}))
+        }).collect::<Vec<_>>();
+        Ok(json!({"rows":rows,"next":q.offset.saturating_add(500),"more":fields.len()>3000}))
+    }
     fn status(&self) -> Result<Vec<File>> {
         let raw = self.with_env(
             &["status", "--porcelain=v1", "-z", "--no-renames", "-uall"],
@@ -194,6 +232,63 @@ impl Repo {
         Ok(json!({"pushRemote":branch_remote.or(default_remote),"routes":routes}))
     }
 
+    pub fn sync_preview(&self, q: &Request) -> Result<Value> {
+        if !matches!(q.action.as_str(), "push" | "pull") {
+            return Ok(Value::Null);
+        }
+        let name = if q.name.is_empty() {
+            &q.branch
+        } else {
+            &q.name
+        };
+        let local = format!("refs/heads/{name}");
+        let dest = q.source.strip_prefix("refs/heads/").unwrap_or(name);
+        let target = format!("refs/remotes/{}/{dest}", q.remote);
+        for reference in [&local, &target] {
+            self.run(&["check-ref-format", reference])?;
+        }
+        let fetch = self.run(&["rev-parse", "--git-path", "FETCH_HEAD"])?;
+        let fetched = fs::metadata(self.root.join(fetch.trim_end()))
+            .ok()
+            .and_then(|m| m.modified().ok())
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_secs());
+        let mut info = json!({"fetched":fetched,"target":target});
+        if q.action == "push"
+            && self.run(&["remote", "get-url", "--push", &q.remote])?
+                != self.run(&["remote", "get-url", &q.remote])?
+        {
+            return Ok(info);
+        }
+        let Ok(remote) = self.run(&["show-ref", "--verify", "--hash", &target]) else {
+            return Ok(info);
+        };
+        let tip = self.run(&["show-ref", "--verify", "--hash", &local])?;
+        let (left, right) = if q.action == "push" {
+            (tip.trim(), remote.trim())
+        } else {
+            (remote.trim(), tip.trim())
+        };
+        info["from"] = json!(left);
+        info["to"] = json!(right);
+        let range = format!("{left}...{right}");
+        let counts = self.run(&["rev-list", "--left-right", "--count", &range])?;
+        let mut counts = counts.split_whitespace();
+        info["count"] = json!(counts.next());
+        info["other"] = json!(counts.next());
+        let rows = self.run(&[
+            "log",
+            "--no-show-signature",
+            "-n",
+            "100",
+            "--format=%h %s",
+            &format!("{right}..{left}"),
+            "--",
+        ])?;
+        info["rows"] = json!(rows.lines().collect::<Vec<_>>());
+        Ok(info)
+    }
+
     pub fn snapshot(&self, q: &Request) -> Result<Value> {
         let ((branch, head), index, files) = std::thread::scope(|s| -> Result<_> {
             let head = s.spawn(|| self.head());
@@ -249,7 +344,7 @@ impl Repo {
             );
         }
         let counts = if tracking.is_empty() {
-            vec![0, 0]
+            Vec::new()
         } else {
             self.run(&["rev-list", "--left-right", "--count", "HEAD...@{u}"])
                 .unwrap_or_default()

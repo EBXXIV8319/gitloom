@@ -1,4 +1,5 @@
 import {impactHTML} from './impact.js'
+import {topics} from './guide.js'
 
 const descriptions = {
   status:'检查状态', diff:'比较文件', log:'浏览历史', show:'查看提交', blame:'逐行追溯',
@@ -90,7 +91,7 @@ export function createTerminal({api,ico,esc,context,complete,showLogs,viewCommit
     if(options){
       const partial=raw.match(/\s(-[^\s]*)$/)?.[1]||''
       const pairs=Object.entries(options).filter(([flag])=>flag.startsWith(partial))
-      find('.cmd-count').textContent=command==='branch'?'git branch -c [old] new':command==='switch'?'git switch -c new [start]':''
+      find('.cmd-count').textContent=command==='branch'?topics.copyBranch.command:command==='switch'?topics.noTrack.command:''
       list.innerHTML=pairs.map(([flag,title])=>'<button type="button" data-flag="'+flag+'"><code>'+flag+'</code><span>'+title+'</span></button>').join('')
       return
     }
@@ -153,7 +154,17 @@ export function createTerminal({api,ico,esc,context,complete,showLogs,viewCommit
     if(action==='push'||action==='pull'){
       const remote=data.remote+'/'+(data.source?data.source.slice(11):data.name)
       const direction=action==='push'?data.name+' → '+remote:remote+' → '+data.name
-      find('#pty').insertAdjacentHTML('beforebegin','<div class="sync-preview">'+esc(direction)+'</div>')
+      const {fetched,rows,count,other}=plan.sync
+      const date=fetched?new Date(fetched*1000).toLocaleString():'未知'
+      const stale=!fetched||Date.now()/1000-fetched>86400
+      const title=action==='push'?'待推送':'待拉取'
+      const list=!rows?'缺少可比较的跟踪记录，请先抓取。':
+        !rows.length?(stale?'跟踪记录可能过期，请先抓取。':Number(other)>0?'目标有独有提交':'提交一致'):
+        '<details><summary>'+title+' · '+count+(Number(count)>100?' · 仅列出前一百条':'')+
+        (Number(other)>0?(Number(count)>0?' · 已分叉':' · 目标有独有提交'):'')+'</summary><pre>'+esc(rows.join('\n'))+'</pre></details>'
+      find('#pty').insertAdjacentHTML('beforebegin','<div class="sync-preview">'+esc(direction)+
+        '<br>上游：'+esc(ctx.refs.find(r=>r.ref==='refs/heads/'+data.name)?.upstream||'未设置')+
+        ' · 仓库最近抓取：'+esc(date)+(stale?' · 跟踪记录可能过期':' · 基于本地跟踪记录')+'<div>'+list+'</div></div>')
     }
     if(action==='fetch'){
       const names=plan.stale
@@ -163,7 +174,15 @@ export function createTerminal({api,ico,esc,context,complete,showLogs,viewCommit
       find('#pty').insertAdjacentHTML('beforebegin','<div class="prune-list"><strong>'+title+'</strong>'+
         names.map(name=>'<div>'+ico('git-branch',15)+'<code>'+esc(name)+'</code></div>').join('')+'</div>')
     }
-    find('.term-content').insertAdjacentHTML('afterend',impactHTML(plan,action,data,ctx,esc))
+    const args=plan.args[0]
+    const example=Object.values(topics).filter(t=>{
+      const [,cmd,...options]=t.command.split(' ')
+      if(cmd!==args[0]||!options.length)return false
+      const prefix=args.slice(1,args.includes('--')?args.indexOf('--'):args.length)
+      return options.filter(v=>v.startsWith('-')||cmd==='stash').every(v=>prefix.includes(v))
+    }).sort((a,b)=>b.command.length-a.command.length)[0]
+    find('.term-content').insertAdjacentHTML('afterend',impactHTML(plan,action,data,ctx,esc,example?.text))
+    find('.meaning').ontoggle=e=>{localStorage.commandHelp=e.target.open?'open':'closed'}
     if(plan.point){
       find('.pending-lines').insertAdjacentHTML('afterbegin','<div id="point-command"><b>$</b><pre>'+esc(plan.point.command)+'</pre></div>')
       find('#makePoint').onchange=e=>{find('#point-command').hidden=!e.target.checked}

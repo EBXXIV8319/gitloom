@@ -43,6 +43,46 @@ fn watch_subdirectories_then_rearm() {
 }
 
 #[test]
+fn paged_search_beyond_three_thousand_commits() {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+    let (_base, r) = setup();
+    let mut child = Command::new(&r.exe)
+        .current_dir(&r.root)
+        .args(["fast-import", "--quiet"])
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stream = child.stdin.take().unwrap();
+    for i in 0..3010 {
+        let body = if i == 0 { "root\n\nuniqueBody" } else { "more" };
+        let author = if i == 0 { "FirstAuthor" } else { "Test" };
+        writeln!(stream,"commit refs/heads/main\ncommitter {author} <a@example.org> {} +0000\ndata {}\n{body}\n",1700000000+i,body.len()).unwrap();
+    }
+    drop(stream);
+    assert!(child.wait().unwrap().success());
+    let mut q = Request {
+        filter: "refs/heads/main".into(),
+        text: "uniqueBody".into(),
+        ..Default::default()
+    };
+    for offset in (0..3000).step_by(500) {
+        q.offset = offset;
+        let page = r.search_history(&q).unwrap();
+        assert_eq!(page["more"], true);
+        assert_eq!(page["rows"], json!([]));
+    }
+    q.offset = 3000;
+    let page = r.search_history(&q).unwrap();
+    assert_eq!(page["more"], false);
+    assert_eq!(page["rows"][0]["title"], "root");
+    q.text = page["rows"][0]["id"].as_str().unwrap()[..10].to_owned();
+    assert_eq!(r.search_history(&q).unwrap(), page);
+    q.text = "firstauthor".into();
+    assert_eq!(r.search_history(&q).unwrap(), page);
+}
+
+#[test]
 fn incremental_history_invalidates_on_ref_or_limit_change() {
     let (_dir, repo) = setup();
     initial(&repo);
@@ -1286,6 +1326,7 @@ fn prune_preview_and_fetch_summary() {
     let mut q = action(&r, "fetch", "");
     q.prune = true;
     let plan = terminal::Plan {
+        sync: Value::Null,
         stage: None,
         point: None,
         guard: None,
@@ -1377,6 +1418,13 @@ fn remote_sync_with_local_bare() {
         .unwrap();
     other.run(&["push", "origin", "main"]).unwrap();
     change(&r, "fetch", "");
+    let mut preview = action(&r, "pull", "main");
+    let info = r.sync_preview(&preview).unwrap();
+    assert_eq!(info["count"], "1");
+    assert!(info["rows"][0].as_str().unwrap().contains("remote"));
+    assert!(info["fetched"].is_number());
+    preview.source = "refs/heads/missing".into();
+    assert!(r.sync_preview(&preview).unwrap()["count"].is_null());
     assert_eq!(
         r.snapshot(&Request::default()).unwrap()["counts"],
         json!([0, 1])
@@ -1444,6 +1492,10 @@ fn locked_index() {
 
 #[test]
 fn redacted_bounded_history() {
+    assert_eq!(
+        error::redact("\x1b[6n\x1b[?9001h\x1b]0;private-path\x07\x1b[?25hfatal: test".into()),
+        "fatal: test"
+    );
     let base = tempfile::tempdir().unwrap();
     let folder = base.path().join("Logs");
     fs::create_dir(&folder).unwrap();

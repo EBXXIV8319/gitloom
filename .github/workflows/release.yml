@@ -41,6 +41,14 @@ jobs:
             if ($LASTEXITCODE) { exit $LASTEXITCODE }
           }
           git diff --exit-code
+      - name: Smoke test packaged desktop
+        shell: pwsh
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$env:RUNNER_TEMP/desktop-test" playwright-core@1.56.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:GITLOOM_PLAYWRIGHT = "$env:RUNNER_TEMP/desktop-test/node_modules/playwright-core"
+          $exe = Get-Item dist/*/GitLoom/GitLoom.exe
+          node test/desktop.cjs $exe.FullName
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64

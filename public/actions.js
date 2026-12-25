@@ -31,7 +31,7 @@ export function createActions({collaboration,api,context,dialog,button,field,esc
     }
     if(row.matches('.row')){
       selectRow(row)
-      const c=repo.history.find(v=>v.id===row.dataset.id)
+      const c=(state.search?.rows||repo.history).find(v=>v.id===row.dataset.id)
       picked={id:c.id,parents:c.parents}
       return heading('git-commit-horizontal',c.id.slice(0,10))+
         item('details','file-text','查看提交详情')+copy('full','复制完整哈希')+copy('short','复制短哈希')+copy('message','复制提交说明')+
@@ -42,7 +42,7 @@ export function createActions({collaboration,api,context,dialog,button,field,esc
     }
     if(row.matches('.file')){
       const name=row.dataset.name,folder=row.classList.contains('folder')
-      const staged=folder?row.dataset.key.startsWith('unstage'):row.dataset.staged==='true'
+      const staged=folder?!!row.querySelector('[data-act=unstageGroup]'):row.dataset.staged==='true'
       const conflict=repo.files.some(f=>f.conflict&&(f.name===name||f.name.startsWith(name+'/')))
       picked={name,staged,folder}
       const mod=work&&!conflict
@@ -89,7 +89,7 @@ export function createActions({collaboration,api,context,dialog,button,field,esc
 
   function help(key){
     const text=topics[key==='newTag'?'tag':key]?.text
-    return text?'<p class="operation-help">'+text+'</p>':''
+    return text?'<details class="operation-help"><summary>用途与影响</summary>'+esc(text)+'</details>':''
   }
   function form(title,body,submit,label='预览命令'){
     dialog(title,body,'op-confirm',label)

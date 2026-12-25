@@ -79,7 +79,9 @@ fn operation(op: &str) -> &'static str {
 
 pub(crate) fn redact(mut text: String) -> String {
     for (pattern, replace) in [
-        (r"\x1b\[[0-9;]*m", ""),
+        // Strip ConPTY window titles and cursor/status controls before matching Git errors.
+        (r"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)", ""),
+        (r"\x1b\[[0-?]*[ -/]*[@-~]", ""),
         (
             r"(?i)(?:proxy-)?authorization\s*:[^\r\n]*",
             "Authorization: ***",

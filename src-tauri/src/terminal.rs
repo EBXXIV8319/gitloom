@@ -156,6 +156,7 @@ pub fn commands(q: &Request) -> Result<Commands> {
 }
 
 pub struct Plan {
+    pub sync: Value,
     pub stage: Option<crate::repo::StageScope>,
     pub point: Option<crate::journal::Point>,
     pub guard: Option<String>,
@@ -178,7 +179,7 @@ impl Plan {
             .point
             .as_ref()
             .map(|p| json!({"id":p.id,"command":format!("git {}",shell_words::join(p.command()))}));
-        json!({"ticket":self.ticket,"lines":lines,"args":self.commands,"point":point,"cwd":self.repo.root,"stale":self.stale,"patch":self.patch.as_ref().map(|p| &p.body),"paths":self.stage.as_ref().map(|s|s.names())})
+        json!({"ticket":self.ticket,"lines":lines,"args":self.commands,"point":point,"cwd":self.repo.root,"stale":self.stale,"patch":self.patch.as_ref().map(|p| &p.body),"paths":self.stage.as_ref().map(|s|s.names()),"sync":self.sync})
     }
     pub fn start(mut self, size: PtySize) -> Result<Running> {
         if self.guard != self.repo.guard(&self.request)? {
@@ -198,6 +199,9 @@ impl Plan {
                 scope.verify(&self.repo, &self.request)?;
             }
             self.repo.validate(&self.request)?;
+            if self.sync != self.repo.sync_preview(&self.request)? {
+                return Err("同步目标或跟踪记录已变化，请重新预览。".into());
+            }
             if self.request.action == "collab"
                 && self.repo.collab_commands(&self.request)? != self.commands
             {
