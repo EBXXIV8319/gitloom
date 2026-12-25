@@ -13,6 +13,10 @@ async function test(executable) {
   copyFileSync(executable, exe)
   const port = 20000 + Math.floor(Math.random() * 20000)
   const url = 'http://127.0.0.1:' + port
+  const webviewArgs = ['--remote-debugging-port=' + port]
+  if (process.env.GITHUB_ACTIONS) {
+    webviewArgs.push('--disable-gpu', '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding')
+  }
   const child = spawn(exe, [], {
     cwd: base,
     windowsHide: true,
@@ -20,19 +24,25 @@ async function test(executable) {
       ...process.env,
       GIT_CONFIG_GLOBAL: join(base, 'testconfig'),
       GIT_CONFIG_NOSYSTEM: '1',
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=' + port
+      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: webviewArgs.join(' ')
     }
   })
   let browser
   try {
-    for (let i = 0; i < 150; i++) {
+    const deadline = Date.now() + 60000
+    for (;;) {
       assert.equal(child.exitCode, null, 'GitLoom exited. Close other instances first.')
-      if (await fetch(url + '/json/version').then(r => r.ok, () => false)) break
+      if (await fetch(url + '/json/version', {signal:AbortSignal.timeout(1500)}).then(r => r.ok, () => false)) break
+      if (Date.now() >= deadline) {
+        const profile = require('node:fs').existsSync(join(base, 'Data', 'WebView2'))
+        throw Error('WebView2 did not start within 60s. Profile created: ' + profile)
+      }
       await delay(150)
     }
     browser = await chromium.connectOverCDP(url, { timeout: 5000 })
     const ctx = browser.contexts()[0]
     const page = ctx.pages()[0] || await ctx.waitForEvent('page')
+    await page.setViewportSize({width:1280,height:800})
     const errors=[]
     page.on('pageerror',e=>errors.push(e.message))
     page.setDefaultTimeout(15000)
