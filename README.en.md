@@ -27,7 +27,7 @@ The graph searches loaded commits. To find older changes or search message bodie
 
 ## Get started
 
-Use Windows 10 1809 or later (x64), [Git for Windows 2.28+](https://git-scm.com/install/windows) and [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/). Extract the ZIP to a writable folder, run `GitLoom.exe` and open your project or the practice repository. Back up the adjacent `Data` folder before upgrading.
+Use Windows 10 1809 or later (x64) and [Git for Windows 2.28+](https://git-scm.com/install/windows). Extract the ZIP to a writable folder, run `GitLoom.exe` and open your project or the practice repository. Back up the adjacent `Data` folder before upgrading.
 
 ## Build from source
 

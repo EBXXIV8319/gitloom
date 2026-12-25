@@ -27,7 +27,7 @@ GitLoom 是一款便携的 Windows Git 客户端，支持简体中文和英文�
 
 ## 开始使用
 
-准备 Windows 10 1809 或更高版本（x64）、[Git for Windows 2.28+](https://git-scm.com/install/windows) 和 [WebView2](https://developer.microsoft.com/microsoft-edge/webview2/)。解压到可写目录，运行 `GitLoom.exe`，打开自己的项目或选择「进入练习仓库」。升级前请备份程序旁的 `Data` 目录。
+需要 Windows 10 1809 或更高版本（x64）和 [Git for Windows 2.28+](https://git-scm.com/install/windows)。解压到可写目录，运行 `GitLoom.exe`，打开自己的项目或选择「进入练习仓库」。升级前请备份程序旁的 `Data` 目录。
 
 ## 从源码构建
 
