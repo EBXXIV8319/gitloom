@@ -33,12 +33,27 @@ export function createActions({collaboration,api,context,dialog,button,field,esc
       selectRow(row)
       const c=(state.search?.rows||repo.history).find(v=>v.id===row.dataset.id)
       picked={id:c.id,parents:c.parents}
+      const request=picked,checking='正在核对远程记录…'
+      const update=(label,remote)=>{
+        const el=$('#branch-menu [data-act=op-web]')
+        if(!el||picked!==request||context().repo!==repo)return
+        el.disabled=!remote
+        if(remote)el.dataset.remote=remote
+        el.title=label
+        el.setAttribute('aria-label',label)
+        const text=document.createElement('span')
+        text.textContent=label
+        el.replaceChildren(el.querySelector('svg'),text)
+      }
+      inspect('githubRemotes',{id:c.id}).then(([remote])=>{
+        update(remote?'查看远程提交 · GitHub / '+remote:'未在远程跟踪记录中找到此提交',remote)
+      }).catch(()=>update('无法读取远程跟踪记录'))
       return heading('git-commit-horizontal',c.id.slice(0,10))+
         item('details','file-text','查看提交详情')+copy('full','复制完整哈希')+copy('short','复制短哈希')+copy('message','复制提交说明')+
         sep+item('compareHead','columns-2','与 HEAD 比较')+item('previous','columns-2','与上一提交比较',c.parents.length?'':'初始提交没有父提交')+
         item('compare','columns-2','选择另一提交比较…')+sep+item('branchAt','git-fork','从此提交创建分支…')+item('tag','tag','创建标签…')+
         item('detach','git-branch','分离检出…')+item('cherry','git-pull-request','拣选提交…')+item('revert','undo-2','反向提交（Revert）…')+
-        item('reset','refresh-cw','重置到此提交…','',true)+sep+item('export','arrow-down-to-line','导出补丁…',c.parents.length>1?'合并提交请使用版本比较':'')+item('web','cloud','在 GitHub 查看')
+        item('reset','refresh-cw','重置到此提交…','',true)+sep+item('export','arrow-down-to-line','导出补丁…',c.parents.length>1?'合并提交请使用版本比较':'')+item('web','cloud',checking,checking)
     }
     if(row.matches('.file')){
       const name=row.dataset.name,folder=row.classList.contains('folder')
@@ -122,7 +137,7 @@ export function createActions({collaboration,api,context,dialog,button,field,esc
       case 'relative':case 'copyName':return send(name)
       case 'absolute':return send(repo.cwd+'\\'+name.replaceAll('/','\\'))
       case 'details':return execute(key,{id})
-      case 'web':return github('/commit/'+id)
+      case 'web':return inspect('github',{remote:el.dataset.remote,text:'/commit/'+id})
       case 'tree':return github('/tree/'+encodeURIComponent(branch))
       case 'pr':return collaboration.show('createForm',ref)
       case 'pulls':return collaboration.show('linked',ref)

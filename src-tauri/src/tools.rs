@@ -81,6 +81,37 @@ impl Repo {
         )?;
         Ok(path)
     }
+    pub fn published(&self, id: &str) -> Result<Vec<String>> {
+        check(valid_id(id), "提交哈希无效")?;
+        let refs = self.run(&[
+            "for-each-ref",
+            "--contains",
+            id,
+            "--format=%(refname)",
+            "refs/remotes/",
+        ])?;
+        let names = self.run(&["remote"])?;
+        let mut found = Vec::new();
+        for reference in refs.lines().filter_map(|r| r.strip_prefix("refs/remotes/")) {
+            if let Some(name) = names
+                .lines()
+                .filter(|n| {
+                    reference
+                        .strip_prefix(n)
+                        .is_some_and(|s| s.starts_with('/'))
+                })
+                .max_by_key(|s| s.len())
+            {
+                if !found.iter().any(|n| n == name) {
+                    found.push(name.to_owned());
+                }
+            }
+        }
+        // Resolve each remote once, even when hundreds of branches contain this commit.
+        found.retain(|name| self.remote_slug(name).is_ok());
+        found.sort_by_key(|v| v != "origin");
+        Ok(found)
+    }
     pub fn inspect(&self, q: &Request) -> Result<Value> {
         let n = q.name.as_str();
         let id = &q.id;
@@ -131,35 +162,20 @@ impl Repo {
                 let file = rfd::FileDialog::new().set_file_name(n).save_file();
                 Ok(json!(file))
             }
+            "githubRemotes" => Ok(json!(self.published(id)?)),
             "github" => {
                 let remote = if q.remote.is_empty() {
                     "origin"
                 } else {
                     &q.remote
                 };
-                check(
-                    !remote.starts_with('-') && self.run(&["remote"])?.lines().any(|s| s == remote),
-                    "未关联远程仓库。",
-                )?;
-                let raw = self.run(&["remote", "get-url", remote])?;
-                let url = raw.trim();
-                let slug = [
-                    "https://github.com/",
-                    "git@github.com:",
-                    "ssh://git@github.com/",
-                ]
-                .iter()
-                .find_map(|p| url.strip_prefix(p))
-                .ok_or("此地址不是受支持的 GitHub 仓库。")?
-                .trim_end_matches('/')
-                .trim_end_matches(".git");
-                check(
-                    slug.split('/').count() == 2
-                        && slug
-                            .bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || b"._-/".contains(&b)),
-                    "无法识别 GitHub 地址",
-                )?;
+                let slug = self.remote_slug(remote)?;
+                if let Some(commit) = q.text.strip_prefix("/commit/") {
+                    check(
+                        self.published(commit)?.iter().any(|n| n == remote),
+                        "此提交不在该远程跟踪记录中，请先推送或抓取。",
+                    )?;
+                }
                 check(
                     [
                         "/commit/",

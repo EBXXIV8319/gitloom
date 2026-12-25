@@ -101,6 +101,37 @@ header [data-act=terminal] { color:var(--accent) }
 #auth-result { padding:10px 12px; background:var(--sub); border-radius:5px; margin-bottom:0 }
 .history-tools { display:flex; align-items:center; gap:2px }
 .history-tools button { font-size:13px; padding:0 7px }
+.history-tools [data-act=map] { color:var(--accent); background:var(--highlight); flex:none }
+.history-tools [data-act=map]:hover { background:var(--active) }
+.timeline .bar>h1 { flex:none }
+.timeline .bar>.filter { min-width:96px; flex-shrink:2 }
+.timeline .bar>.search { min-width:90px }
+.timeline .bar>.search input { min-width:0 }
+#commit-map { width:100vw; height:100dvh; max-width:none; max-height:none; margin:0; border:0; border-radius:0; overflow:hidden }
+#commit-map[open] { display:grid; grid-template-rows:62px minmax(0,1fr) }
+.map-head,.map-tools,.map-legend,.map-tip>div,.map-tip>footer { display:flex; gap:10px; align-items:center }
+.map-head { border-bottom:1px solid var(--line); padding:0 20px; background:var(--surface); white-space:nowrap }
+.map-head>.icon,.map-tip code { color:var(--accent) }
+.map-head strong { font-size:16px }
+.map-repo { overflow:hidden; text-overflow:ellipsis; max-width:40%; color:var(--muted); border-left:1px solid var(--line); padding-left:16px; margin-left:6px }
+.map-field { position:relative; overflow:hidden; background-color:var(--sub); background-image:radial-gradient(circle,color-mix(in srgb,var(--muted) 17%,transparent) .85px, transparent 1px); background-size:24px 24px }
+.map-field canvas { width:100%; height:100%; display:block; touch-action:none; cursor:grab; outline-offset:-3px }
+.map-tools,.map-legend { position:absolute; bottom:18px; font-size:13px; font-variant-numeric:tabular-nums }
+.map-tools { right:18px; background:var(--surface); border:1px solid var(--line); box-shadow:0 3px 10px #1423300c; border-radius:8px; gap:2px; padding:3px }
+.map-tools output { width:54px; text-align:center }
+.map-legend { left:22px; color:var(--muted); bottom:26px; pointer-events:none }
+.map-legend b { color:var(--accent) }
+.map-tip { position:absolute; z-index:2; pointer-events:none; padding:14px 16px; width:286px; background:var(--surface); box-shadow:0 8px 32px #1018281c; border:1px solid var(--line); border-top:3px solid var(--node); border-radius:8px; overflow-wrap:anywhere; opacity:0; transform:translateY(5px); transition:opacity .15s,transform .15s }
+.map-tip.visible { opacity:1; transform:none }
+.map-tip>div,.map-tip>footer { font-size:12px; color:var(--muted); gap:6px }
+.map-tip time { margin-left:auto }
+.map-tip code { color:var(--node) }
+.map-tip strong,.map-tip>footer { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden }
+.map-tip strong { margin:7px 0 }
+.map-tip>footer { height:auto; padding:9px 0 0; margin-top:10px; background:transparent; border-top:1px solid var(--line); color:var(--node); white-space:normal }
+.map-tip .map-author { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.map-tip>footer svg { margin-right:6px; vertical-align:middle }
+@media(prefers-reduced-motion:reduce){ .map-tip { transition:none } }
 .recovery { overflow:auto; max-height:60vh }
 .recovery button { height:auto; padding:9px; display:grid; grid-template-columns:minmax(0,1fr) auto; text-align:left; gap:4px }
 .recovery code { color:var(--accent); font-size:12px }
@@ -111,7 +142,7 @@ header [data-act=terminal] { color:var(--accent) }
 .patch-view { overflow:auto; max-height:30vh; color:#ddede8; font:13px/1.5 Consolas,"Microsoft YaHei UI",monospace }
 #terminal:not([data-mode=preview]) .patch-view { display:none }
 [data-act=op-selectedLines] { color:var(--accent); font-size:13px }
-@media(max-width:1100px){ .history-tools button { padding:0 4px } .history-tools button:first-child { font-size:0; gap:0 } .bar:has(.history-tools) .search input { width:100% } }
+@media(max-width:1100px){ .history-tools button { padding:0 4px } .history-tools [data-act=op-log] { font-size:0; gap:0 } .bar:has(.history-tools) .search input { width:100% } }
 .op-panel { padding:12px 16px; background:var(--sub); border-bottom:1px solid var(--line); font-size:13px }
 .op-panel p { margin:5px 0 0; color:var(--muted) }
 .op-panel>div { display:flex; align-items:center; gap:6px; margin-top:9px }

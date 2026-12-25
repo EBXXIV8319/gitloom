@@ -43,6 +43,56 @@ fn watch_subdirectories_then_rearm() {
 }
 
 #[test]
+fn release_access_and_version() {
+    assert_eq!(
+        runtime::release_status("200", r#"{"tag_name":"v1.6.0"}"#)["version"],
+        "1.6.0"
+    );
+    for (code, problem) in [
+        ("404", "missing"),
+        ("403", "denied"),
+        ("429", "denied"),
+        ("401", "auth"),
+        ("200", "invalid"),
+        ("500", "network"),
+    ] {
+        assert_eq!(runtime::release_status(code, "{}")["problem"], problem)
+    }
+    for tag in ["v1.6", "v1.6.0-rc.1", "v1.+6.0"] {
+        let body = format!(r#"{{"tag_name":"{tag}"}}"#);
+        assert_eq!(runtime::release_status("200", &body)["problem"], "invalid");
+    }
+}
+
+#[test]
+fn github_commit_visibility() {
+    let (_base, r) = setup();
+    initial(&r);
+    r.run(&["remote", "add", "origin", "../bare.git"]).unwrap();
+    r.run(&["remote", "add", "fork", "git@github.com:demo/gitloom.git"])
+        .unwrap();
+    let id = r.head().unwrap().1;
+    r.run(&["update-ref", "refs/remotes/origin/main", "HEAD"])
+        .unwrap();
+    assert!(r.published(&id).unwrap().is_empty());
+    r.run(&["update-ref", "refs/remotes/fork/topic", "HEAD"])
+        .unwrap();
+    initial(&r);
+    assert_eq!(r.published(&id).unwrap(), ["fork"]);
+    assert!(r.published(&r.head().unwrap().1).unwrap().is_empty());
+    r.run(&["update-ref", "-d", "refs/remotes/fork/topic"])
+        .unwrap();
+    assert!(r.published(&id).unwrap().is_empty());
+    let stale = Request {
+        tool: "github".into(),
+        remote: "fork".into(),
+        text: format!("/commit/{id}"),
+        ..Default::default()
+    };
+    assert!(r.inspect(&stale).unwrap_err().message.contains("远程跟踪"));
+}
+
+#[test]
 fn paged_search_beyond_three_thousand_commits() {
     use std::io::Write;
     use std::process::{Command, Stdio};

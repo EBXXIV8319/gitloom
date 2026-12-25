@@ -454,6 +454,15 @@ pub(crate) fn github_request(
     auth: Option<&str>,
     post: Option<&Value>,
 ) -> Result<Value> {
+    let (status, body) = github_response(h, endpoint, auth, post)?;
+    api_response(&status, &body)
+}
+pub(crate) fn github_response(
+    h: &str,
+    endpoint: &str,
+    auth: Option<&str>,
+    post: Option<&Value>,
+) -> Result<(String, String)> {
     let token = auth.unwrap_or("");
     check(
         auth.is_none()
@@ -500,7 +509,7 @@ pub(crate) fn github_request(
     }
     let output = pipe(curl, &config)?;
     let (body, status) = output.trim_end().rsplit_once('\n').ok_or("API 响应异常")?;
-    api_response(status, body)
+    Ok((status.to_owned(), body.to_owned()))
 }
 pub(crate) fn api_response(status: &str, body: &str) -> Result<Value> {
     match status {

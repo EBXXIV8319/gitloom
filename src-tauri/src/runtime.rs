@@ -161,24 +161,66 @@ impl Drop for Fetch {
 }
 
 #[tauri::command]
-pub async fn latest_release() -> Option<String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let data = crate::accounts::github_request(
+pub(crate) async fn latest_release(
+    account: String,
+    state: tauri::State<'_, crate::Session>,
+) -> std::result::Result<Value, String> {
+    let session = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        // Never consult stored credentials on startup. Only an explicit account selection opts in.
+        let auth = if account.is_empty() {
+            None
+        } else {
+            let repo = {
+                let app = session.lock().unwrap_or_else(|e| e.into_inner());
+                let Some(exe) = app.git.clone() else {
+                    return json!({"problem":"auth"});
+                };
+                Repo {
+                    exe,
+                    root: app.data.clone(),
+                }
+            };
+            match repo.github_token(&account) {
+                Ok(Some(token)) => Some(token),
+                _ => return json!({"problem":"auth"}),
+            }
+        };
+        match crate::accounts::github_response(
             "github.com",
             "repos/EBXXIV8319/gitloom/releases/latest",
+            auth.as_deref(),
             None,
-            None,
-        )
-        .ok()?;
-        let version = data["tag_name"].as_str()?.trim_start_matches('v');
-        let nums = version
-            .split('.')
-            .map(|s| s.parse::<u32>())
-            .collect::<std::result::Result<Vec<_>, _>>()
-            .ok()?;
-        (nums.len() == 3).then(|| version.to_owned())
+        ) {
+            Ok((status, body)) => release_status(&status, &body),
+            Err(_) => json!({"problem":"network"}),
+        }
     })
     .await
-    .ok()
-    .flatten()
+    .map_err(|_| "network".to_owned())
+}
+
+pub(crate) fn release_status(status: &str, body: &str) -> Value {
+    let problem = match status {
+        "404" => "missing",
+        "401" => "auth",
+        "403" | "429" => "denied",
+        "200" => {
+            if let Ok(data) = serde_json::from_str::<Value>(body) {
+                if let Some(tag) = data["tag_name"].as_str() {
+                    let version = tag.strip_prefix('v').unwrap_or(tag);
+                    if version.split('.').count() == 3
+                        && version.split('.').all(|n| {
+                            n.bytes().all(|b| b.is_ascii_digit()) && n.parse::<u32>().is_ok()
+                        })
+                    {
+                        return json!({"version":version});
+                    }
+                }
+            }
+            "invalid"
+        }
+        _ => "network",
+    };
+    json!({"problem":problem})
 }

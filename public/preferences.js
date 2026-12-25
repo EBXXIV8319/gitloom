@@ -4,24 +4,35 @@ export function preferences({api,dialog,button,esc,toast,context,refresh,run,idl
   const interval=()=>Number(localStorage.getItem('fetch:'+current)||0)
   const schedule=()=>{next=Date.now()+interval()*60000}
   const link=(key,icon,title)=>button('pref-'+key,icon,title,'',title)
+  const startup=localStorage.updates!=='off'?setTimeout(check,3500):null
   function opened(){
     current=context().cwd
     running=false
     dirty=false
     schedule()
   }
-  async function check(){
+  async function check(account=''){
     if(checking)return
     checking=true
     status='正在检查更新…'
+    buttons()
     if($('version-status'))$('version-status').textContent=status
     try{
-      const latest=await window.__TAURI__.core.invoke('latest_release')
-      const newer=latest&&latest.localeCompare(window.version,'en',{numeric:true})>0
-      status=!latest?'无法检查更新，请稍后重试。':newer?'可用更新：v'+latest:'已是最新版本'
+      const {version:latest,problem}=await window.__TAURI__.core.invoke('latest_release',{account})
+      const compare=latest?.localeCompare(window.version,'en',{numeric:true})
+      const newer=compare>0
+      const reasons={
+        missing:account?'此账号无法访问发布仓库，或尚无正式版。':'发布仓库可能为私有或暂无正式版。请登录有权限的账号后重试。',
+        auth:'授权失效，请重新登录 GitHub.',denied:'访问被拒绝或请求过多，请检查权限或稍后重试。',
+        invalid:'发布版本格式无效。',network:'无法连接 GitHub. 请检查网络与代理。'
+      }
+      status=!latest?reasons[problem]||reasons.network:newer?'可用更新：v'+latest:compare<0?'当前构建高于最新正式版 v'+latest:'已是最新版本'
       if(newer)toast(status)
+    }catch{
+      status='更新检查未完成，请重新打开设置。'
     }finally{
       checking=false
+      buttons()
       if($('version-status'))$('version-status').textContent=status
     }
   }
@@ -33,12 +44,19 @@ export function preferences({api,dialog,button,esc,toast,context,refresh,run,idl
       '<p>启用后定时执行以下命令，仅对当前仓库生效。</p><code class="pref-cmd">git fetch --all --no-prune --no-tags --no-recurse-submodules --no-write-fetch-head</code>'+
       '<p id="bg-status">'+(running?'正在抓取…':'')+'</p><div class="options">'+link('fetch','cloud-download','立即抓取')+link('stop','square','停止')+'</div><hr>'+
       '<label class="prune-option"><input type="checkbox" id="autoUpdate" '+(localStorage.updates!=='off'?'checked':'')+'>启动时检查更新</label>'+
+      '<label class="field" hidden>手动检查账号<select id="updateAccount"><option value="">匿名</option></select></label>'+
       '<p>GitLoom v'+esc(window.version)+' · <span id="version-status">'+esc(status)+'</span></p><div class="options">'+link('check','refresh-cw','检查更新')+link('releases','arrow-down','发布页面')+'</div>','pref-save','保存')
+    const picker=$('updateAccount')
+    api('accounts',{host:'github.com'}).then(info=>{
+      for(const account of info.accounts)picker.add(new Option(account,account))
+      picker.parentElement.hidden=!info.accounts.length
+    }).catch(()=>{})
     $('locale').value=localStorage.language
     buttons()
   }
   function buttons(){
-    for(const [key,disabled] of [['stop',!running],['fetch',running||!context().remotes.length]]){
+    if($('updateAccount'))$('updateAccount').disabled=checking
+    for(const [key,disabled] of [['check',checking],['stop',!running],['fetch',running||!context()?.remotes.length]]){
       const el=document.querySelector('[data-act=pref-'+key+']')
       if(el)el.disabled=disabled
     }
@@ -62,12 +80,17 @@ export function preferences({api,dialog,button,esc,toast,context,refresh,run,idl
     if(result==='success'&&idle())await run(refresh)
   }
   async function act(key){
-    if(key==='check')return check()
+    if(key==='check'){
+      clearTimeout(startup)
+      void check($('updateAccount').value)
+      return
+    }
     if(key==='releases')return api('releasePage')
     if(key==='fetch')return fetchNow()
     if(key==='stop')return poll('stop')
     localStorage.watch=$('autoWatch').checked?'on':'off'
     localStorage.updates=$('autoUpdate').checked?'on':'off'
+    if(localStorage.updates==='off')clearTimeout(startup)
     localStorage.setItem('fetch:'+current,$('frequency').value)
     schedule()
     if(localStorage.language!==$('locale').value){
@@ -87,6 +110,5 @@ export function preferences({api,dialog,button,esc,toast,context,refresh,run,idl
       }
     }catch{schedule()}finally{loading=false}
   },1200)
-  if(localStorage.updates!=='off')setTimeout(check,3500)
   return {show,act,opened}
 }

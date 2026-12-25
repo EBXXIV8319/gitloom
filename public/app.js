@@ -1,3 +1,4 @@
+import {openMap} from './map.js'
 import {createTerminal} from './terminal.js'
 import {showReference} from './guide.js'
 import {createBranches} from './branches.js'
@@ -167,7 +168,7 @@ function history() {
     ${button('stashBranch','git-branch','恢复到新分支','','新分支')}
     ${button('dropStash','trash-2','删除选中的贮藏','danger','删除')}
     ${button('clearStashes','archive','清空全部贮藏','danger','清空')}
-  </div>`:`<div class="history-tools">${button('op-log','history','Reflog · 找回提交','','Reflog')}${button('op-newTag','tag','新建标签')}${button('op-amend','git-commit-horizontal','修改最近提交（Amend）')}${button('op-undo','undo-2','撤销最近提交并保留修改')}</div>`}<div class="spacer"></div>
+  </div>`:`<div class="history-tools">${button('map','git-fork','提交图谱','','图谱')}${button('op-log','history','Reflog · 找回提交','','Reflog')}${button('op-newTag','tag','新建标签')}${button('op-amend','git-commit-horizontal','修改最近提交（Amend）')}${button('op-undo','undo-2','撤销最近提交并保留修改')}</div>`}<div class="spacer"></div>
   <label class="search">${ico('search',16)}<input type="search" id="query" placeholder="${innerWidth<760?'搜索':stash?'搜索贮藏':'搜索提交、作者或哈希'}" value="${esc(state.query)}"></label>
   ${stash?'':`<label class="filter">${ico('git-branch',16)}<select aria-label="筛选分支" id="filter"><option value="">所有分支</option>${repo.refs.map(r=>`<option value="${esc(r.ref)}" ${state.filter===r.ref?'selected':''}>${esc(r.name)}</option>`).join('')}</select>${ico('chevron-down',14)}</label>`}</div>
   <div id="rows"></div></div><div id="details"></div>`
@@ -398,16 +399,49 @@ function diffRows() {
   const renderLine=(l,side='')=>!l?'<div class="blank"></div>':l.type==='hunk'?`<div class="hunk" tabindex="0" data-line="${l.index}">${l.code}</div>`:
     `<div class="line ${l.type}" data-line="${l.index}" data-next="${l.next||l.old}" tabindex="0">${side!=='right'?'<b>'+l.old+'</b>':''}${side!=='left'?'<b>'+l.next+'</b>':''}<b>${l.sign}</b><span>${l.code}</span></div>`
   if(!split) return lines.map(l=>renderLine(l)).join('')
-  let html=''
+  const before=[],after=[]
   for(let i=0;i<lines.length;) {
     const left=[],right=[]
     while(lines[i]?.type==='del') left.push(lines[i++])
     while(lines[i]?.type==='add') right.push(lines[i++])
     if(!left.length&&!right.length) {left.push(lines[i]);right.push(lines[i++])}
-    for(let k=0;k<Math.max(left.length,right.length);k++)
-      html+=renderLine(left[k],'left')+renderLine(right[k],'right')
+    for(let k=0;k<Math.max(left.length,right.length);k++){
+      before.push(renderLine(left[k],'left'))
+      after.push(renderLine(right[k],'right'))
+    }
   }
-  return html
+  const pane=rows=>'<div class="diff-pane" tabindex="0"><div>'+rows.join('')+'</div></div>'
+  return pane(before)+'<div class="diff-handle" role="separator" aria-orientation="vertical" aria-valuemin="20" aria-valuemax="80" tabindex="0" aria-label="调整对比宽度" title="调整对比宽度"></div>'+pane(after)
+}
+function bindPanes(root){
+  const [left,handle,right]=root.children
+  const resize=value=>{
+    const pct=Math.max(20,Math.min(80,value))
+    root.style.setProperty('--left',pct+'%')
+    handle.setAttribute('aria-valuenow',Math.round(pct))
+    localStorage.diffRatio=pct
+  }
+  resize(Number(localStorage.diffRatio)||50)
+  handle.onpointerdown=e=>{
+    if(e.button!==0)return
+    handle.setPointerCapture(e.pointerId)
+    e.preventDefault()
+  }
+  handle.onpointermove=e=>{
+    if(handle.hasPointerCapture(e.pointerId)){
+      const box=root.getBoundingClientRect()
+      resize((e.clientX-box.left)*100/box.width)
+    }
+  }
+  handle.ondblclick=()=>resize(50)
+  handle.onkeydown=e=>{
+    if(!['ArrowLeft','ArrowRight','Home'].includes(e.key))return
+    e.preventDefault()
+    resize(e.key==='Home'?50:Number(localStorage.diffRatio)+(e.key==='ArrowLeft'?-5:5))
+  }
+  for(const [pane,other] of [[left,right],[right,left]]){
+    pane.onscroll=()=>{if(other.scrollTop!==pane.scrollTop)other.scrollTop=pane.scrollTop}
+  }
 }
 function showDiff() {
   actions.resetLines()
@@ -427,7 +461,8 @@ function showDiff() {
   <div class="seg">${button('unified','align-justify','统一视图',split?'':'on')}${button('split','columns-2','左右对比',split?'on':'')}</div>
   ${button('expand',state.expanded?'minimize-2':'maximize-2',state.expanded?'还原':'放大差异')}</div>
   ${both?'<div class="version-choice">'+button('toggleVersion','columns-2','切换比较版本','',state.staged?'查看之后的修改':'查看本次提交版本')+'<span>'+(state.staged?'已暂存 · 即将提交':'暂存后又修改 · 不会提交')+'</span></div>':''}
-  ${noCode?empty(noCode,'file-text'):`<div class="code"><div class="${split?'pair':''}">${diffRows()}</div></div>`}`
+  ${noCode?empty(noCode,'file-text'):`<div class="code ${split?'pair':''}">${split?diffRows():'<div>'+diffRows()+'</div>'}</div>`}`
+  if(split&&!noCode)bindPanes($('#diff .pair'))
 }
 async function preview() {
   const token=++seq
@@ -701,6 +736,19 @@ async function act(action,el) {
   const row=el.closest('.file')
   const val=key=>$('#'+key).value.trim()
   switch(action) {
+    case 'map':{
+      if(!repo.history.length)return toast('暂无提交')
+      const current=repo
+      const filter=repo.refs.find(r=>r.ref===state.filter)?.name||state.filter
+      return openMap({repo,esc,ico,filter,select:id=>{
+        if(repo!==current)return
+        state.query='';state.search=null;state.selected=id
+        $('#query').value=''
+        const rows=$('#rows')
+        drawRows()
+        rows.scrollTop=Math.max(0,repo.history.findIndex(n=>n.id===id)*42-rows.clientHeight/2+44)
+      }})
+    }
     case 'terminal':return terminal.manual()
     case 'reference':return showReference({dialog,esc,ico,manual:text=>{modal.close();run(()=>terminal.manual(text))}})
     case 'logs':return journal.show()

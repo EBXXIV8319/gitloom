@@ -177,7 +177,7 @@ time { color:var(--muted) }
 .seg button { height:24px; border-radius:4px }
 .seg .on,.seg .on:hover { background:var(--surface); color:var(--text); box-shadow:0 1px 3px #203e5721 }
 .code { overflow:auto; color:var(--code); font-size:13px; line-height:22px; tab-size:4 }
-.code>div { min-width:100%; width:max-content }
+.code:not(.pair)>div,.diff-pane>div { min-width:100%; width:max-content }
 .line,.hunk,.blank { display:flex; white-space:pre; min-height:22px; padding-right:12px }
 .line b { color:var(--muted); text-align:right; font-size:12px; width:39px; flex:none; font-weight:400; user-select:none }
 .line b:last-of-type { width:35px; text-align:center }
@@ -186,8 +186,12 @@ time { color:var(--muted) }
 .add b:last-of-type { color:var(--green) }
 .del b:last-of-type { color:var(--red) }
 .hunk { background:var(--hunk); color:var(--muted); padding-left:21px }
-.pair { display:grid; grid-template-columns:1fr 1fr }
-.pair>div:nth-child(even) { border-left:1px solid var(--line) }
+.pair { display:grid; width:100%; flex:1; min-height:0; overflow:hidden; grid-template-columns:calc(var(--left,50%) - 4px) 8px minmax(0,1fr); grid-template-rows:minmax(0,1fr) }
+.diff-pane { overflow:auto; overflow-x:scroll; min-width:0; min-height:0; overscroll-behavior:contain }
+.diff-handle { touch-action:none; cursor:col-resize; background:var(--rail); display:grid; place-content:center; border-inline:1px solid var(--line) }
+.diff-handle::after { content:''; height:34px; width:2px; background:var(--muted); border-radius:2px }
+.diff-handle:is(:hover,:focus-visible,:active) { background:var(--active) }
+.diff-handle:is(:hover,:focus-visible,:active)::after { background:var(--accent) }
 em { font-style:normal }
 .keyword { color:var(--keyword) }
 .string { color:var(--string) }
@@ -198,7 +202,7 @@ dialog::backdrop { background:#14233050 }
 form { padding:20px 22px 22px }
 .modalhead { justify-content:space-between; margin-bottom:12px }
 dialog p { font-size:13px; color:var(--muted); overflow-wrap:anywhere; white-space:pre-wrap }
-.field { display:block; font-size:13px; margin:14px 0 }
+.field:not([hidden]) { display:block; font-size:13px; margin:14px 0 }
 .field input,.field select { display:block; font-size:14px; width:100%; margin-top:7px; padding:9px; border:1px solid var(--line); border-radius:6px }
 .option { width:100%; justify-content:flex-start; height:39px; overflow:hidden }
 .modalhead h2 { overflow-wrap:anywhere; min-width:0 }

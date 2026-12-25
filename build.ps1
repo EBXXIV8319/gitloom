@@ -27,9 +27,9 @@ $binary = Join-Path $metadata.target_directory 'release\gitloom.exe'
 New-Item -ItemType Directory -Force -Path "$dest\docs" | Out-Null
 Copy-Item -LiteralPath $binary -Destination "$dest\GitLoom.exe" -Force
 Copy-Item -LiteralPath README.md,README.en.md,SECURITY.md,LICENSE,LICENSE.lucide -Destination $dest -Force
-Copy-Item -LiteralPath public/vendor/LICENSE.xterm,public/vendor/LICENSE.addon-fit -Destination $dest -Force
-$images = @('history.png','branches.png','preview.png','conflict.png')
-foreach ($image in $images) { Copy-Item -LiteralPath "docs\$image" -Destination "$dest\docs" -Force }
+Copy-Item -LiteralPath public/vendor/LICENSE.xterm,public/vendor/LICENSE.addon-fit,public/vendor/LICENSE.d3 -Destination $dest -Force
+$documents = @('guide.md','graph.png','search.png','diff.png','push.png','branches.png','preview.png','conflict.png')
+foreach ($doc in $documents) { Copy-Item -LiteralPath "docs\$doc" -Destination "$dest\docs" -Force }
 $exe = Get-Item "$dest\GitLoom.exe"
 $exe | Select-Object FullName,Length
 if ($exe.Length -ge 10MB) { throw 'EXE exceeds the 10 MiB budget' }
@@ -61,8 +61,8 @@ if (!$SkipZip) {
   Add-Type -AssemblyName System.IO.Compression
   Add-Type -AssemblyName System.IO.Compression.FileSystem
   $zip = "dist\GitLoom-$version-win-x64-portable.zip"
-  $files = @('GitLoom.exe','README.md','README.en.md','SECURITY.md','LICENSE','LICENSE.lucide','LICENSE.xterm','LICENSE.addon-fit','THIRD-PARTY.txt')
-  $files += $images | ForEach-Object { "docs/$_" }
+  $files = @('GitLoom.exe','README.md','README.en.md','SECURITY.md','LICENSE','LICENSE.lucide','LICENSE.xterm','LICENSE.addon-fit','LICENSE.d3','THIRD-PARTY.txt')
+  $files += $documents | ForEach-Object { "docs/$_" }
   # Explicit allowlist: a portable installation may already contain user data.
   $stream = [IO.File]::Create((Join-Path $PSScriptRoot $zip))
   try {
