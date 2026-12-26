@@ -17,7 +17,7 @@ export function openMap({repo,esc,ico,select,filter}){
   box.showModal()
   const find=s=>box.querySelector(s),canvas=find('canvas'),ctx=canvas.getContext('2d'),tip=find('.map-tip'),query=find('input')
   const dark=document.documentElement.dataset.theme==='dark'
-  const palette=dark?['#4addb3','#9cafff','#ffb363','#ff86aa','#66d3f5','#c599ff']:['#008974','#5969d9','#cd7215','#d74a78','#1789bf','#9551c4']
+  const palette=dark?['#4addb3','#9cafff','#ffb363','#ff86aa','#66d3f5','#c599ff']:['#00715c','#4856bc','#a4530b','#b93260','#106fa1','#8240b2']
   const ink=dark?'#edf4fa':'#243847',surface=dark?'#191e23':'#ffffff'
   const motion=!matchMedia('(prefers-reduced-motion: reduce)').matches
   const nodes=repo.history.map((c,i)=>({...c,refs:[],head:c.id===repo.head,group:-1,near:new Set(),i}))

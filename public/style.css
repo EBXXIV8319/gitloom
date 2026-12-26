@@ -1,8 +1,8 @@
 :root {
-  --surface:#fff; --rail:#f6f8fa; --sub:#f8fafb; --text:#212933; --ink:#394453; --muted:#727f90;
-  --line:#e5e9ed; --hover:#edf1f4; --accent:#008969; --active:#daf4eb; --highlight:#ecfaf5;
-  --blue:#347be3; --red:#d64759; --green:#11875d; --added:#e0f8eb; --removed:#ffe7ea;
-  --code:#212c3c; --string:#14745e; --keyword:#8850c5; --hunk:#edf4fd;
+  --surface:#fff; --rail:#f6f8fa; --sub:#f8fafb; --text:#212933; --ink:#394453; --muted:#5b6879;
+  --line:#e5e9ed; --hover:#edf1f4; --accent:#006f55; --active:#daf4eb; --highlight:#ecfaf5;
+  --blue:#2561bb; --red:#b4283f; --green:#097049; --added:#e0f8eb; --removed:#ffe7ea;
+  --code:#212c3c; --string:#14745e; --keyword:#8046bd; --hunk:#edf4fd;
   color-scheme:light;
 }
 :root[data-theme=dark] {
@@ -18,7 +18,7 @@ button, input, textarea, select { font:inherit; color:inherit; border:none; back
 button, select { cursor:pointer }
 button { display:inline-flex; align-items:center; gap:8px; justify-content:center; height:34px; padding:0 9px; border-radius:6px; white-space:nowrap; color:var(--ink); transition:background .12s }
 button:enabled:hover { background:var(--hover) }
-button:active { color:var(--accent) }
+:where(button):active { color:var(--accent) }
 button:disabled { opacity:.5; cursor:default }
 :focus-visible { outline:2px solid var(--accent); outline-offset:-2px }
 input:focus,select:focus { outline:0 }
@@ -99,8 +99,8 @@ header { border-bottom:1px solid var(--line); padding:0 19px; gap:5px }
 .selector .icon:last-child { color:var(--muted) }
 .branch { font-size:14px }
 .branch .icon:first-child { width:17px }
-.push,.primary { background:#009572; color:#fff; font-weight:500; padding:0 15px }
-.push:enabled:hover,.primary:enabled:hover { background:#007e60 }
+.push,.primary { background:#007e60; color:#fff; font-weight:500; padding:0 15px }
+.push:enabled:hover,.primary:enabled:hover { background:#006b51 }
 .push { margin-left:5px }
 .hamburger,.shade { display:none }
 article { display:grid; min-height:0; min-width:0; grid-template-rows:minmax(0,1fr) minmax(235px,38%); overflow:hidden }
@@ -109,7 +109,7 @@ article { display:grid; min-height:0; min-width:0; grid-template-rows:minmax(0,1
 .search,.filter { display:flex; align-items:center; gap:8px; height:34px; border-radius:7px; border:1px solid var(--line); padding:0 11px; font-size:13px; color:var(--muted); min-width:0 }
 .search:focus-within,.filter:focus-within,.field input:focus,.field select:focus { border-color:var(--accent) }
 .search input { width:191px; color:var(--text); padding:0 }
-.search input::placeholder,textarea::placeholder { color:var(--muted) }
+input::placeholder,textarea::placeholder { color:var(--muted) }
 .filter { color:var(--ink); position:relative; max-width:35%; padding:0; gap:0 }
 .filter .icon { position:absolute; pointer-events:none; left:10px }
 .filter .icon:last-child { left:auto; right:10px }
@@ -132,7 +132,7 @@ option { background:var(--surface) }
 .title,.author,.badge,.summary>div { display:flex; align-items:center; gap:8px; min-width:0; overflow:hidden }
 .title { padding-right:20px }
 .title>span:last-child { flex:1 }
-.badge { max-width:34%; font-size:12px; flex:none; color:color-mix(in srgb,var(--badge) 83%,var(--text)); gap:4px; font-weight:600; padding:1px 7px; border:1px solid color-mix(in srgb,var(--badge) 24%,transparent); background:color-mix(in srgb,var(--badge) 10%,var(--surface)); border-radius:5px }
+.badge { max-width:34%; font-size:12px; flex:none; color:color-mix(in srgb,var(--badge) 65%,black); gap:4px; font-weight:600; padding:1px 7px; border:1px solid color-mix(in srgb,var(--badge) 24%,transparent); background:color-mix(in srgb,var(--badge) 10%,var(--surface)); border-radius:5px }
 [data-theme=dark] .badge { color:color-mix(in srgb,var(--badge) 62%,white) }
 .author,time,.summary>div { font-size:13px; color:var(--ink); padding-right:6px }
 time { color:var(--muted) }
@@ -175,7 +175,8 @@ time { color:var(--muted) }
 .commit button { width:100%; margin-top:6px; overflow:hidden }
 .diffbar { flex:none; padding:0 13px 0 18px; height:47px; border-bottom:1px solid var(--line); font-size:13px; gap:9px }
 .diffbar>span { font:600 12px Consolas,monospace }
-.diffbar button { height:27px; padding:0 7px; color:var(--muted) }
+.diffbar button { height:27px; padding:0 7px }
+.diffbar button:where(:not(.primary)) { color:var(--muted) }
 .seg { padding:2px; background:var(--hover); border-radius:6px; display:flex }
 .seg button { height:24px; border-radius:4px }
 .seg .on,.seg .on:hover { background:var(--surface); color:var(--text); box-shadow:0 1px 3px #203e5721 }
@@ -215,8 +216,6 @@ button:is([data-act=deleteBranch],[data-act=forceDeleteBranch]):enabled:hover { 
 dialog h3 { padding-left:0; color:var(--muted) }
 .options { justify-content:space-between }
 .options button:not(.primary) { color:var(--accent) }
-.setup .options .primary { color:#fff; background:#007e60 }
-.setup .options .primary:enabled:hover { background:#006b51 }
 .setup .options .primary:focus-visible { outline-offset:2px }
 .actions { justify-content:flex-end; margin-top:22px }
 .error,.warning { color:var(--red) }
